@@ -49,8 +49,14 @@ const briefingMeta = document.querySelector("#briefing-meta");
 const briefingOpen = document.querySelector("#briefing-open");
 const briefingShare = document.querySelector("#briefing-share");
 const readerLatestLink = document.querySelector("#reader-latest-link");
+const listenBrief = document.querySelector("#listen-brief");
+const listenToggle = document.querySelector("#listen-toggle");
+const listenSpeed = document.querySelector("#listen-speed");
+const listenStatus = document.querySelector("#listen-status");
 const RECENT_STORIES_KEY = "worldNewsRecentStories";
 const MAX_RECENT_STORIES = 6;
+let storyUtterance = null;
+let storyIsPaused = false;
 
 function readStoredBriefing() {
   try {
@@ -433,6 +439,86 @@ function buildWhyItMatters(article) {
 function buildContext(article) {
   const sourceName = article.source?.name || "the original publisher";
   return `World Interesting News is showing an original short brief, not a copied full article. For the complete reporting, details, quotes, and updates, continue to ${sourceName} using the source link below.`;
+}
+
+function listenText(article) {
+  return [
+    cleanTitle(article.title),
+    buildBrief(article),
+    "Key points.",
+    ...buildKeyPoints(article),
+    "Why it matters.",
+    buildWhyItMatters(article),
+    `This brief is based on reporting from ${article.source?.name || "the original publisher"}.`
+  ].filter(Boolean).join(" ");
+}
+
+function listenLocale(language) {
+  const locales = {
+    en: "en-US",
+    hi: "hi-IN",
+    ne: "ne-NP",
+    es: "es-419",
+    fr: "fr-FR",
+    ar: "ar",
+    de: "de-DE",
+    ja: "ja-JP",
+    pt: "pt-BR",
+    zh: "zh-CN"
+  };
+  return locales[language] || document.documentElement.lang || "en-US";
+}
+
+function updateListenControls(mode = "idle", message = "") {
+  if (!listenToggle || !listenStatus) return;
+  const labels = { idle: "Listen", speaking: "Pause", paused: "Resume", unavailable: "Listen unavailable" };
+  const messages = {
+    idle: "Listen to this source-attributed summary at your pace.",
+    speaking: "Playing this brief. You can pause or adjust the speed.",
+    paused: "Paused. Resume whenever you are ready.",
+    unavailable: "Listening is not available in this browser."
+  };
+  listenToggle.textContent = labels[mode] || labels.idle;
+  listenToggle.setAttribute("aria-pressed", String(mode === "speaking" || mode === "paused"));
+  listenToggle.disabled = mode === "unavailable";
+  listenStatus.textContent = message || messages[mode] || messages.idle;
+}
+
+function stopListening() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  storyUtterance = null;
+  storyIsPaused = false;
+  updateListenControls();
+}
+
+function startListening(restartMessage = "") {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window) || !article) {
+    updateListenControls("unavailable");
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  storyIsPaused = false;
+  const utterance = new SpeechSynthesisUtterance(listenText(article));
+  storyUtterance = utterance;
+  utterance.rate = Number(listenSpeed?.value) || 1;
+  utterance.lang = listenLocale(briefing.language);
+  utterance.onend = () => {
+    if (storyUtterance === utterance) {
+      storyUtterance = null;
+      storyIsPaused = false;
+      updateListenControls("idle", "Finished listening to this brief.");
+    }
+  };
+  utterance.onerror = (event) => {
+    if (storyUtterance === utterance && event.error !== "canceled" && event.error !== "interrupted") {
+      storyUtterance = null;
+      storyIsPaused = false;
+      updateListenControls("idle", "Listening could not start. Please try again.");
+    }
+  };
+  window.speechSynthesis.speak(utterance);
+  updateListenControls("speaking", restartMessage);
 }
 
 function sourceCoverage(article) {
@@ -866,6 +952,28 @@ briefingShare?.addEventListener("click", async () => {
 
 readerAiButton?.addEventListener("click", loadAiInsight);
 
+listenToggle?.addEventListener("click", () => {
+  if (!storyUtterance) {
+    startListening();
+    return;
+  }
+  if (storyIsPaused) {
+    window.speechSynthesis.resume();
+    storyIsPaused = false;
+    updateListenControls("speaking");
+    return;
+  }
+  window.speechSynthesis.pause();
+  storyIsPaused = true;
+  updateListenControls("paused");
+});
+
+listenSpeed?.addEventListener("change", () => {
+  if (storyUtterance) startListening(`Restarted at ${listenSpeed.value}× speed.`);
+});
+
+window.addEventListener("pagehide", stopListening);
+
 themeToggle?.addEventListener("click", () => {
   setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 });
@@ -876,6 +984,10 @@ renderBriefingReturn();
 
 if (article) {
   renderArticle();
+  if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
+    listenBrief?.removeAttribute("hidden");
+    updateListenControls();
+  }
 } else {
   renderMissing();
 }

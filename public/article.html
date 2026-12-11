@@ -19,7 +19,7 @@
     <meta name="twitter:description" content="Read an original brief with source attribution, context, key points, related stories, and AI-assisted insight.">
     <meta name="twitter:image" content="/logo.svg">
     <link rel="preload" href="/logo.svg" as="image" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=coverage-compass-1">
+    <link rel="stylesheet" href="/styles.css?v=listen-brief-1">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -73,6 +73,23 @@
             </div>
             <h1 id="reader-title">Loading story...</h1>
             <p class="reader-summary" id="reader-summary"></p>
+            <section class="listen-brief" id="listen-brief" aria-label="Listen to this story" hidden>
+              <div class="listen-brief-copy">
+                <span class="section-kicker">Listen</span>
+                <strong>Hear this brief</strong>
+                <p id="listen-status" aria-live="polite">Listen to this source-attributed summary at your pace.</p>
+              </div>
+              <div class="listen-brief-controls">
+                <button type="button" id="listen-toggle" aria-pressed="false">Listen</button>
+                <label for="listen-speed">Speed</label>
+                <select id="listen-speed" aria-label="Listening speed">
+                  <option value="0.9">0.9×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="1.2">1.2×</option>
+                  <option value="1.4">1.4×</option>
+                </select>
+              </div>
+            </section>
             <div class="share-row" aria-label="Share this story">
               <button type="button" id="reader-ai-button">AI insight</button>
               <button type="button" id="copy-link">Copy link</button>
@@ -226,6 +243,6 @@
     <script src="/seo.js?v=source-lens-1" defer></script>
     <script src="/ads.js?v=ads-1" defer></script>
     <script src="/visit-stats.js?v=source-lens-1" defer></script>
-    <script src="/article.js?v=coverage-compass-1" defer></script>
+    <script src="/article.js?v=listen-brief-1" defer></script>
   </body>
 </html>

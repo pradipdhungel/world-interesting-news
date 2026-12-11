@@ -4965,6 +4965,76 @@ button.story-lens-chip {
   line-height: 1.55;
 }
 
+.listen-brief {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--teal) 34%, var(--line));
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--teal) 12%, transparent), transparent 62%), var(--surface-raised);
+}
+
+.listen-brief[hidden] {
+  display: none;
+}
+
+.listen-brief-copy {
+  display: grid;
+  gap: 5px;
+}
+
+.listen-brief-copy .section-kicker {
+  margin: 0;
+}
+
+.listen-brief-copy strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+}
+
+.listen-brief-copy p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.listen-brief-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.listen-brief-controls button,
+.listen-brief-controls select {
+  min-height: 40px;
+  border-radius: 999px;
+  font-weight: 900;
+}
+
+.listen-brief-controls button {
+  padding: 0 16px;
+  border-color: var(--teal);
+  background: var(--teal);
+  color: white;
+  cursor: pointer;
+}
+
+.listen-brief-controls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.listen-brief-controls label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
 .share-row {
   display: flex;
   flex-wrap: wrap;
@@ -5990,6 +6060,15 @@ button.story-lens-chip {
 
   .reader-briefing-actions .source-button {
     width: 100%;
+  }
+
+  .listen-brief {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .listen-brief-controls button {
+    flex: 1;
   }
 
   .coverage-compass-stats {
