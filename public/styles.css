@@ -4548,7 +4548,65 @@ button.story-lens-chip {
   padding: 18px;
 }
 
+.trending-section p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .trending-list,
+.channel-videos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trending-list li > .compact-story,
+.channel-video {
+  height: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+
+.trending-list .compact-story:hover,
+.trending-list .compact-story:focus-visible,
+.channel-video:hover,
+.channel-video:focus-visible {
+  border-color: var(--teal);
+}
+
+.channel-section .section-heading {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.channel-videos[hidden] {
+  display: none;
+}
+
+.channel-video {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.channel-video img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+  background: var(--soft);
+  object-fit: cover;
+}
+
 .category-story-list,
 .related-list {
   display: grid;

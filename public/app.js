@@ -146,6 +146,9 @@ const breakingPrev = document.querySelector("#breaking-prev");
 const breakingNext = document.querySelector("#breaking-next");
 const featuredStory = document.querySelector("#featured-story");
 const secondaryStories = document.querySelector("#secondary-stories");
+const trendingSection = document.querySelector("#trending-section");
+const trendingTitle = document.querySelector("#trending-title");
+const trendingSummary = document.querySelector("#trending-summary");
 const trendingList = document.querySelector("#trending-list");
 const categorySections = document.querySelector("#category-sections");
 const headerNav = document.querySelector("#header-nav");
@@ -3011,7 +3014,7 @@ function setLoading() {
   if (breakingTicker) breakingTicker.textContent = currentText().loading;
   if (featuredStory) featuredStory.innerHTML = "";
   if (secondaryStories) secondaryStories.innerHTML = "";
-  if (trendingList) trendingList.innerHTML = "";
+  renderTrending([]);
   if (categorySections) categorySections.innerHTML = "";
   if (smartBriefingGrid) smartBriefingGrid.innerHTML = "";
   if (smartBriefing) smartBriefing.hidden = true;
@@ -3178,9 +3181,9 @@ function createCompactStory(article, index) {
   link.className = "compact-story";
   link.href = articleLink(article);
   link.innerHTML = `
-    <span>${String(index).padStart(2, "0")}</span>
-    <strong>${article.title}</strong>
-    <small>${article.source?.name || "Unknown source"} · ${formatDate(article.publishedAt)}</small>
+    <span aria-hidden="true">${String(index).padStart(2, "0")}</span>
+    <strong>${escapeHtml(article.title)}</strong>
+    <small>${escapeHtml(article.source?.name || "Unknown source")} · ${escapeHtml(formatDate(article.publishedAt))}</small>
   `;
   return link;
 }
@@ -3575,11 +3578,70 @@ function renderLeadStories(articles) {
 }
 
 function renderTrending(articles) {
-  if (!trendingList) return;
-  trendingList.innerHTML = "";
-  articles.slice(0, 8).forEach((article, index) => {
-    trendingList.appendChild(createCompactStory(article, index + 1));
+  trendingList.replaceChildren();
+  trendingSection.hidden = articles.length === 0;
+  if (!articles.length) return;
+
+  const now = Date.now();
+  const cutoff = now - 48 * 60 * 60 * 1000;
+  const recent = articles.filter(({ publishedAt }) => {
+    const published = Date.parse(publishedAt);
+    return published >= cutoff && published <= now;
   });
+  const hasRecent = recent.length > 0;
+  const ranked = hasRecent
+    ? sortArticlesByValue(recent, "interesting")
+    : sortArticlesByValue(articles, "newest");
+
+  trendingTitle.textContent = hasRecent ? "Trending now" : "Latest in this feed";
+  trendingSummary.textContent = hasRecent
+    ? "Headlines from the past 48 hours, ranked by freshness and headline signals."
+    : "Most recent headlines matching your filters.";
+  ranked.slice(0, 6).forEach((article, index) => {
+    const item = document.createElement("li");
+    item.appendChild(createCompactStory(article, index + 1));
+    trendingList.appendChild(item);
+  });
+}
+
+async function loadSanatanaJeevan(channelUrl) {
+  if (!channelUrl) return;
+
+  const section = document.querySelector("#sanatana-jeevan");
+  const channelLink = document.querySelector("#sanatana-jeevan-channel");
+  const videoList = document.querySelector("#sanatana-jeevan-videos");
+  channelLink.href = channelUrl;
+  section.hidden = false;
+
+  try {
+    const response = await fetch("/api/sanatana-jeevan");
+    if (!response.ok) return;
+    const { videos } = await response.json();
+    if (!videos.length) return;
+
+    videoList.replaceChildren(...videos.map(({ id, title }) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.className = "channel-video";
+      link.href = `https://www.youtube.com/watch?v=${id}`;
+
+      const image = document.createElement("img");
+      image.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+      image.alt = "";
+      image.loading = "lazy";
+      image.width = 320;
+      image.height = 180;
+
+      const label = document.createElement("strong");
+      label.textContent = title;
+      link.append(image, label);
+      item.appendChild(link);
+      return item;
+    }));
+    videoList.hidden = false;
+  } catch {
+    // Keep the channel link available if the videos cannot be loaded.
+  }
 }
 
 function renderCategorySections(articles) {
@@ -3629,11 +3691,11 @@ function renderArticles() {
   renderMyNews();
   renderSavedStories();
   renderContinueReading();
+  renderTrending(articles);
 
   if (!articles.length) {
     if (featuredStory) featuredStory.innerHTML = "";
     if (secondaryStories) secondaryStories.innerHTML = "";
-    if (trendingList) trendingList.innerHTML = "";
     if (categorySections) categorySections.innerHTML = "";
     if (smartBriefing) smartBriefing.hidden = true;
     if (coverageWatch) coverageWatch.hidden = true;
@@ -3644,7 +3706,6 @@ function renderArticles() {
   }
 
   renderLeadStories(articles);
-  renderTrending(articles);
   renderCategorySections(articles);
   state.shorts = articles.slice(0, 12);
   if (state.shortIndex >= state.shorts.length) state.shortIndex = 0;
@@ -3734,6 +3795,7 @@ async function loadMeta() {
   if (window.WorldNewsAds) {
     WorldNewsAds.initAds(meta.publicConfig || {});
   }
+  void loadSanatanaJeevan(meta.publicConfig?.sanatanaJeevanChannelUrl);
 
   countrySelect.innerHTML = "";
   state.countries.forEach((country) => {

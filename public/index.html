@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="Follow trusted global headlines by country, category, language, and source with original short briefs and source attribution.">
     <meta name="twitter:image" content="/logo.svg">
     <link rel="preload" href="/logo.svg" as="image" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=listen-brief-1">
+    <link rel="stylesheet" href="/styles.css?v=trending-1">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -161,6 +161,22 @@
           <p class="seo-summary">Independent discovery of important stories with clear links to original publishers, country filters, language options, and source attribution.</p>
         </div>
         <p id="updated-label">Loading latest stories...</p>
+      </section>
+
+      <section class="section-block sidebar-card trending-section" id="trending-section" aria-labelledby="trending-title" hidden>
+        <div class="section-heading">
+          <h2 id="trending-title">Trending now</h2>
+        </div>
+        <p id="trending-summary"></p>
+        <ol id="trending-list" class="trending-list" role="list"></ol>
+      </section>
+
+      <section class="section-block sidebar-card channel-section" id="sanatana-jeevan" aria-labelledby="sanatana-jeevan-title" hidden>
+        <div class="section-heading">
+          <h2 id="sanatana-jeevan-title">Sanatana Jeevan</h2>
+          <a class="source-button ghost" id="sanatana-jeevan-channel">Visit YouTube channel</a>
+        </div>
+        <ul class="channel-videos" id="sanatana-jeevan-videos" role="list" hidden></ul>
       </section>
 
       <section class="section-block smart-briefing" id="smart-briefing" aria-label="Today's smart briefing">
@@ -415,14 +431,7 @@
           </section>
         </div>
 
-        <aside class="news-sidebar" aria-label="Trending news">
-          <section class="sidebar-card">
-            <div class="section-heading compact">
-              <span>Trending</span>
-              <h2>Most watched</h2>
-            </div>
-            <div id="trending-list" class="trending-list"></div>
-          </section>
+        <aside class="news-sidebar" aria-label="News sidebar">
           <section class="ad-block" data-ad-slot="sidebar" aria-label="Advertisement"></section>
         </aside>
       </section>
@@ -497,6 +506,6 @@
     <script src="/seo.js?v=source-lens-1" defer></script>
     <script src="/ads.js?v=ads-1" defer></script>
     <script src="/visit-stats.js?v=source-lens-1" defer></script>
-    <script src="/app.js?v=source-lens-1" defer></script>
+    <script src="/app.js?v=trending-1" defer></script>
   </body>
 </html>

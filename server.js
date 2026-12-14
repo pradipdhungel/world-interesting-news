@@ -17,8 +17,15 @@ let countryCalendarCache = {};
 const FIFA_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard";
 const FIFA_STANDINGS_URL = "https://site.web.api.espn.com/apis/v2/sports/soccer/fifa.world/standings?region=us&lang=en&contentorigin=espn";
 const HOLIDAY_API_BASE = "https://date.nager.at/api/v3/PublicHolidays";
+const DEFAULT_SANATANA_JEEVAN_CHANNEL_ID = "UCUg3ed6u413LhTIpQ08qEFQ";
+const sanatanaJeevanChannelId = (process.env.SANATANA_JEEVAN_YOUTUBE_CHANNEL_ID ?? DEFAULT_SANATANA_JEEVAN_CHANNEL_ID).trim();
+const sanatanaJeevanChannelUrl = /^UC[A-Za-z0-9_-]{22}$/.test(sanatanaJeevanChannelId)
+  ? `https://www.youtube.com/channel/${sanatanaJeevanChannelId}`
+  : "";
+const sanatanaVideosCache = { expiresAt: 0, videos: [], pending: null };
 
 const publicConfig = {
+  sanatanaJeevanChannelUrl,
   googleAnalyticsId: process.env.GOOGLE_ANALYTICS_ID || "",
   googleTagManagerId: process.env.GOOGLE_TAG_MANAGER_ID || "",
   googleSearchConsoleVerification: process.env.GOOGLE_SEARCH_CONSOLE_VERIFICATION || "",
@@ -908,6 +915,52 @@ function getTag(block, tag) {
   return match ? decodeEntities(match[1]).trim() : "";
 }
 
+async function fetchSanatanaJeevanVideos() {
+  const feed = new URL("https://www.youtube.com/feeds/videos.xml");
+  feed.searchParams.set("channel_id", sanatanaJeevanChannelId);
+  const response = await fetch(feed, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`YouTube feed returned ${response.status}`);
+
+  const xml = await response.text();
+  if (!/<feed\b/i.test(xml)) throw new Error("Invalid YouTube feed");
+
+  const videos = [];
+  for (const [entry] of xml.matchAll(/<entry\b[^>]*>[\s\S]*?<\/entry>/gi)) {
+    const id = getTag(entry, "yt:videoId");
+    const title = getTag(entry, "title");
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title) continue;
+    if (getTag(entry, "yt:channelId") !== sanatanaJeevanChannelId) continue;
+    videos.push({ id, title, publishedAt: getTag(entry, "published") });
+  }
+
+  return videos
+    .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0))
+    .slice(0, 3)
+    .map(({ id, title }) => ({ id, title }));
+}
+
+async function handleSanatanaJeevan(response) {
+  if (!sanatanaJeevanChannelUrl) {
+    sendJson(response, 404, { videos: [] });
+    return;
+  }
+
+  if (Date.now() >= sanatanaVideosCache.expiresAt && !sanatanaVideosCache.pending) {
+    sanatanaVideosCache.pending = fetchSanatanaJeevanVideos()
+      .then((videos) => {
+        sanatanaVideosCache.videos = videos;
+        sanatanaVideosCache.expiresAt = Date.now() + 30 * 60 * 1000;
+      })
+      .catch(() => {
+        sanatanaVideosCache.expiresAt = Date.now() + 60 * 1000;
+      })
+      .finally(() => { sanatanaVideosCache.pending = null; });
+  }
+
+  await sanatanaVideosCache.pending;
+  sendJson(response, 200, { videos: sanatanaVideosCache.videos });
+}
+
 function getSource(block) {
   const match = block.match(/<source\s+url="([^"]*)"[^>]*>([\s\S]*?)<\/source>/i);
   if (!match) {
@@ -1328,6 +1381,11 @@ const server = http.createServer((request, response) => {
 
   if (url.pathname === "/api/country-calendar") {
     handleCountryCalendar(request, response, url);
+    return;
+  }
+
+  if (url.pathname === "/api/sanatana-jeevan") {
+    handleSanatanaJeevan(response);
     return;
   }
 
