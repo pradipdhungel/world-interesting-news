@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="Follow trusted global headlines by country, category, language, and source with original short briefs and source attribution.">
     <meta name="twitter:image" content="/logo.svg">
     <link rel="preload" href="/logo.svg" as="image" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=trending-1">
+    <link rel="stylesheet" href="/styles.css?v=daily-briefing-1">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -54,7 +54,7 @@
         <div class="header-actions">
           <button class="shorts-nav-button" id="shorts-nav-button" type="button">Shorts</button>
           <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark mode">Dark</button>
-          <a class="subscribe-link" href="#newsletter">Subscribe</a>
+          <a class="subscribe-link" href="#newsletter" data-newsletter-link hidden>Subscribe</a>
         </div>
       </div>
       <div class="mobile-panel" id="mobile-panel" hidden>
@@ -64,104 +64,102 @@
     </header>
 
     <main id="main-content">
-      <section class="breaking-strip" aria-label="Breaking news">
-        <strong>Breaking</strong>
-        <a class="ticker" id="breaking-ticker" href="/">Loading top stories from trusted sources...</a>
-        <div class="breaking-meta">
-          <span id="breaking-count">Live</span>
-          <span id="breaking-time">Live</span>
-        </div>
-        <div class="breaking-controls" aria-label="Breaking news controls">
-          <button id="breaking-prev" type="button" aria-label="Previous breaking story"></button>
-          <button id="breaking-next" type="button" aria-label="Next breaking story"></button>
-        </div>
-      </section>
-
-      <section class="discovery-bar" aria-label="Search and language">
-        <div class="site-language">
-          <label for="language-select">Language</label>
-          <select id="language-select"></select>
-        </div>
-        <form class="search" id="search-form">
-          <input id="search-input" name="q" type="search" placeholder="Search world news" autocomplete="off">
-          <button type="submit" title="Search">Search</button>
-        </form>
-      </section>
-
-      <section class="control-band" aria-label="News filters">
-        <div class="filter-group">
-          <label for="country-button">Country</label>
-          <div class="country-picker" id="country-picker">
-            <button class="country-button" id="country-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-              <span class="country-button-flag" id="country-button-flag"></span>
-              <span id="country-button-name">World</span>
-            </button>
-            <div class="country-menu" id="country-menu" hidden>
-              <input id="country-search" type="search" placeholder="Search country" autocomplete="off">
-              <div class="country-options" id="country-options" role="listbox" aria-label="Countries"></div>
-            </div>
-          </div>
-          <select id="country-select" hidden></select>
-        </div>
-        <div class="filter-group">
-          <label for="category-button">Category</label>
-          <div class="icon-picker" id="category-picker">
-            <button class="icon-button" id="category-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-              <span class="option-icon" id="category-button-icon"></span>
-              <span id="category-button-name">Top Stories</span>
-            </button>
-            <div class="icon-menu" id="category-menu" hidden>
-              <div class="icon-options" id="category-options" role="listbox" aria-label="Categories"></div>
-            </div>
-          </div>
-          <select id="category-select" hidden></select>
-        </div>
-        <div class="filter-group">
-          <label for="sort-button">Sort</label>
-          <div class="icon-picker" id="sort-picker">
-            <button class="icon-button" id="sort-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-              <span class="option-icon" id="sort-button-icon"></span>
-              <span id="sort-button-name">Most interesting</span>
-            </button>
-            <div class="icon-menu" id="sort-menu" hidden>
-              <div class="icon-options" id="sort-options" role="listbox" aria-label="Sort options"></div>
-            </div>
-          </div>
-          <select id="sort-select" hidden>
-            <option value="interesting">Most interesting</option>
-            <option value="newest">Newest</option>
-            <option value="source">Source name</option>
-          </select>
-        </div>
-        <div class="filter-group">
-          <label for="source-button">Source</label>
-          <div class="icon-picker" id="source-picker">
-            <button class="icon-button" id="source-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-              <span class="option-icon" id="source-button-icon"></span>
-              <span id="source-button-name">All sources</span>
-            </button>
-            <div class="icon-menu" id="source-menu" hidden>
-              <div class="icon-options" id="source-options" role="listbox" aria-label="Sources"></div>
-            </div>
-          </div>
-          <select id="source-select" hidden>
-            <option value="all">All sources</option>
-          </select>
-        </div>
-        <div class="action-buttons">
-          <button class="refresh-button" id="refresh-button" type="button" title="Refresh news">Refresh</button>
-          <button class="reset-button" id="reset-button" type="button" title="Reset search">Reset</button>
-        </div>
-      </section>
-
       <section class="status-band">
         <div>
           <p class="eyebrow" id="feed-label">Live feed</p>
           <h1 id="page-title">Interesting news from around the world</h1>
-          <p class="seo-summary">Independent discovery of important stories with clear links to original publishers, country filters, language options, and source attribution.</p>
+          <p class="seo-summary">A quick briefing with links to the original reporting.</p>
         </div>
         <p id="updated-label">Loading latest stories...</p>
       </section>
+
+      <div class="home-quick-links" aria-label="Quick links">
+        <a href="#latest-section">Latest news</a>
+        <a href="#my-news">My News</a>
+        <button id="quick-shorts-button" type="button">Shorts</button>
+      </div>
+
+      <details class="feed-tools">
+        <summary>Search and filters</summary>
+        <section class="discovery-bar" aria-label="Search and language">
+          <div class="site-language">
+            <label for="language-select">Language</label>
+            <select id="language-select"></select>
+          </div>
+          <form class="search" id="search-form">
+            <input id="search-input" name="q" type="search" placeholder="Search world news" aria-label="Search world news" autocomplete="off">
+            <button type="submit" title="Search">Search</button>
+          </form>
+        </section>
+
+        <section class="control-band" aria-label="News filters">
+          <div class="filter-group">
+            <label for="country-button">Country</label>
+            <div class="country-picker" id="country-picker">
+              <button class="country-button" id="country-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="country-button-flag" id="country-button-flag"></span>
+                <span id="country-button-name">World</span>
+              </button>
+              <div class="country-menu" id="country-menu" hidden>
+                <input id="country-search" type="search" placeholder="Search country" autocomplete="off">
+                <div class="country-options" id="country-options" role="listbox" aria-label="Countries"></div>
+              </div>
+            </div>
+            <select id="country-select" hidden></select>
+          </div>
+          <div class="filter-group">
+            <label for="category-button">Category</label>
+            <div class="icon-picker" id="category-picker">
+              <button class="icon-button" id="category-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="option-icon" id="category-button-icon"></span>
+                <span id="category-button-name">Top Stories</span>
+              </button>
+              <div class="icon-menu" id="category-menu" hidden>
+                <div class="icon-options" id="category-options" role="listbox" aria-label="Categories"></div>
+              </div>
+            </div>
+            <select id="category-select" hidden></select>
+          </div>
+          <div class="filter-group">
+            <label for="sort-button">Sort</label>
+            <div class="icon-picker" id="sort-picker">
+              <button class="icon-button" id="sort-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="option-icon" id="sort-button-icon"></span>
+                <span id="sort-button-name">Most interesting</span>
+              </button>
+              <div class="icon-menu" id="sort-menu" hidden>
+                <div class="icon-options" id="sort-options" role="listbox" aria-label="Sort options"></div>
+              </div>
+            </div>
+            <select id="sort-select" hidden>
+              <option value="interesting">Most interesting</option>
+              <option value="newest">Newest</option>
+              <option value="source">Source name</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="source-button">Source</label>
+            <div class="icon-picker" id="source-picker">
+              <button class="icon-button" id="source-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="option-icon" id="source-button-icon"></span>
+                <span id="source-button-name">All sources</span>
+              </button>
+              <div class="icon-menu" id="source-menu" hidden>
+                <div class="icon-options" id="source-options" role="listbox" aria-label="Sources"></div>
+              </div>
+            </div>
+            <select id="source-select" hidden>
+              <option value="all">All sources</option>
+            </select>
+          </div>
+          <div class="action-buttons">
+            <button class="refresh-button" id="refresh-button" type="button" title="Refresh news">Refresh</button>
+            <button class="reset-button" id="reset-button" type="button" title="Reset search">Reset</button>
+          </div>
+        </section>
+      </details>
+
+      <section id="error-panel" class="error-panel" hidden></section>
 
       <section class="section-block sidebar-card trending-section" id="trending-section" aria-labelledby="trending-title" hidden>
         <div class="section-heading">
@@ -171,12 +169,97 @@
         <ol id="trending-list" class="trending-list" role="list"></ol>
       </section>
 
+      <section class="section-block returning-feed" id="returning-feed" hidden aria-label="Since your last visit">
+        <div class="returning-feed-header">
+          <div>
+            <span class="section-kicker" id="returning-kicker">Since your last visit</span>
+            <h2 id="returning-title">Catch up on new stories</h2>
+            <p id="returning-summary">When you come back to the same briefing, new stories will appear here first.</p>
+          </div>
+          <button id="returning-dismiss" type="button">Hide this update</button>
+        </div>
+        <div class="returning-feed-meta" id="returning-meta"></div>
+        <div class="returning-feed-grid" id="returning-feed-grid"></div>
+      </section>
+
+      <section class="section-block my-news" id="my-news" aria-label="Personalized news">
+        <div class="my-news-header">
+          <div>
+            <h2>My News</h2>
+            <p id="my-news-summary">Follow the country and topic you are browsing to build a faster personal feed.</p>
+          </div>
+          <button id="follow-briefing" type="button">Follow this briefing</button>
+        </div>
+        <div class="my-news-status" id="my-news-status" aria-live="polite"></div>
+        <ol class="trending-list" id="my-news-grid" role="list"></ol>
+        <details class="my-news-manage">
+          <summary>Manage follows and browse by topic</summary>
+          <div class="my-news-actions">
+            <button id="follow-country" type="button">Follow country</button>
+            <button id="follow-category" type="button">Follow topic</button>
+            <button id="clear-my-news" type="button">Clear follows</button>
+          </div>
+          <div class="my-news-preferences" id="my-news-preferences"></div>
+          <div class="my-news-digest" id="my-news-digest" hidden>
+            <div class="my-news-digest-grid" id="my-news-digest-grid"></div>
+          </div>
+        </details>
+      </section>
+
       <section class="section-block sidebar-card channel-section" id="sanatana-jeevan" aria-labelledby="sanatana-jeevan-title" hidden>
         <div class="section-heading">
-          <h2 id="sanatana-jeevan-title">Sanatana Jeevan</h2>
-          <a class="source-button ghost" id="sanatana-jeevan-channel">Visit YouTube channel</a>
+          <div>
+            <span class="section-kicker">Culture &amp; Wisdom</span>
+            <h2 id="sanatana-jeevan-title">Sanatana Jeevan</h2>
+          </div>
+          <a class="source-button ghost" id="sanatana-jeevan-channel">Watch more on YouTube</a>
         </div>
-        <ul class="channel-videos" id="sanatana-jeevan-videos" role="list" hidden></ul>
+        <div id="sanatana-jeevan-feature" hidden></div>
+      </section>
+
+      <section class="lead-layout" id="lead-layout" aria-label="Featured stories">
+        <div class="featured-story" id="featured-story"></div>
+        <div class="secondary-stories" id="secondary-stories"></div>
+      </section>
+
+      <section class="homepage-layout" aria-live="polite">
+        <div>
+          <section class="section-block latest-section" id="latest-section">
+            <div class="section-heading">
+              <span>Latest feed</span>
+              <h2>Latest news</h2>
+            </div>
+            <div class="ad-block ad-block-feed" data-ad-slot="feedInline" aria-label="Advertisement"></div>
+            <section id="news-grid" class="news-grid"></section>
+          </section>
+
+          <section class="section-block category-sections" id="category-sections" aria-label="Category sections"></section>
+
+          <section class="newsletter" id="newsletter" hidden>
+            <div>
+              <span class="section-kicker">News by email</span>
+              <h2>Get the world in your inbox</h2>
+              <p>A clean summary of important stories, grouped by country, category, and trusted source.</p>
+            </div>
+            <a class="source-button" data-newsletter-signup>Sign up for the newsletter</a>
+          </section>
+        </div>
+
+        <aside class="news-sidebar" aria-label="News sidebar">
+          <section class="ad-block" data-ad-slot="sidebar" aria-label="Advertisement"></section>
+        </aside>
+      </section>
+      <section class="breaking-strip" aria-label="Headline ticker">
+        <strong>Headlines</strong>
+        <a class="ticker" id="breaking-ticker" href="/">Loading top stories from trusted sources...</a>
+        <div class="breaking-meta">
+          <span id="breaking-count">Live</span>
+          <span id="breaking-time">Live</span>
+        </div>
+        <div class="breaking-controls" aria-label="Breaking news controls">
+          <button id="breaking-prev" type="button" aria-label="Previous breaking story"></button>
+          <button id="breaking-next" type="button" aria-label="Next breaking story"></button>
+        </div>
       </section>
 
       <section class="section-block smart-briefing" id="smart-briefing" aria-label="Today's smart briefing">
@@ -257,21 +340,6 @@
         <div class="saved-briefings-grid" id="saved-briefings-grid"></div>
       </section>
 
-      <section class="section-block returning-feed" id="returning-feed" hidden aria-label="Since your last visit">
-        <div class="returning-feed-header">
-          <div>
-            <span class="section-kicker" id="returning-kicker">Since your last visit</span>
-            <h2 id="returning-title">Catch up on new stories</h2>
-            <p id="returning-summary">When you come back to the same briefing, new stories will appear here first.</p>
-          </div>
-          <button id="returning-dismiss" type="button">Hide this update</button>
-        </div>
-        <div class="returning-feed-meta" id="returning-meta"></div>
-        <div class="returning-feed-grid" id="returning-feed-grid"></div>
-      </section>
-
-      <section id="error-panel" class="error-panel" hidden></section>
-
       <section class="section-block country-calendar" id="country-calendar" aria-label="Country calendar">
         <div class="country-calendar-header">
           <div>
@@ -283,28 +351,6 @@
         </div>
         <div class="calendar-status" id="calendar-status">Loading country calendar...</div>
         <div class="calendar-grid" id="calendar-grid"></div>
-      </section>
-
-      <section class="section-block my-news" id="my-news" aria-label="Personalized news">
-        <div class="my-news-header">
-          <div>
-            <span class="section-kicker">My News</span>
-            <h2>Your personalized briefing</h2>
-            <p id="my-news-summary">Follow the country and topic you are browsing to build a faster personal feed.</p>
-          </div>
-          <div class="my-news-actions">
-            <button id="follow-briefing" type="button">Follow this briefing</button>
-            <button id="follow-country" type="button">Follow country</button>
-            <button id="follow-category" type="button">Follow topic</button>
-            <button id="clear-my-news" type="button">Clear follows</button>
-          </div>
-        </div>
-        <div class="my-news-status" id="my-news-status" aria-live="polite"></div>
-        <div class="my-news-preferences" id="my-news-preferences"></div>
-        <div class="my-news-digest" id="my-news-digest" hidden>
-          <div class="my-news-digest-grid" id="my-news-digest-grid" aria-live="polite"></div>
-        </div>
-        <div class="my-news-grid" id="my-news-grid"></div>
       </section>
 
       <section class="section-block saved-stories" id="saved-stories" hidden aria-label="Saved stories">
@@ -400,41 +446,6 @@
         </div>
       </section>
 
-      <section class="homepage-layout" aria-live="polite">
-        <div>
-          <section class="lead-layout" id="lead-layout" aria-label="Featured stories">
-            <div class="featured-story" id="featured-story"></div>
-            <div class="secondary-stories" id="secondary-stories"></div>
-          </section>
-
-          <section class="section-block latest-section">
-            <div class="section-heading">
-              <span>Latest feed</span>
-              <h2>Latest news</h2>
-            </div>
-            <div class="ad-block ad-block-feed" data-ad-slot="feedInline" aria-label="Advertisement"></div>
-            <section id="news-grid" class="news-grid"></section>
-          </section>
-
-          <section class="section-block category-sections" id="category-sections" aria-label="Category sections"></section>
-
-          <section class="newsletter" id="newsletter">
-            <div>
-              <span class="section-kicker">Daily briefing</span>
-              <h2>Get the world in your inbox</h2>
-              <p>A clean summary of important stories, grouped by country, category, and trusted source.</p>
-            </div>
-            <form class="newsletter-form">
-              <input type="email" placeholder="Email address" aria-label="Email address">
-              <button type="submit">Sign up</button>
-            </form>
-          </section>
-        </div>
-
-        <aside class="news-sidebar" aria-label="News sidebar">
-          <section class="ad-block" data-ad-slot="sidebar" aria-label="Advertisement"></section>
-        </aside>
-      </section>
     </main>
 
     <footer class="site-footer">
@@ -457,7 +468,7 @@
         <a href="/privacy.html">Privacy</a>
         <a href="/terms.html">Terms</a>
         <a href="/rss.xml">RSS</a>
-        <a href="#newsletter">Newsletter</a>
+        <a href="#newsletter" data-newsletter-link hidden>Newsletter</a>
         <a href="#news-grid">Latest</a>
       </nav>
     </footer>
@@ -487,7 +498,7 @@
               <button class="share-button" type="button">Share</button>
             </span>
           </div>
-          <a target="_blank" rel="noopener noreferrer">Read from source</a>
+          <a>Read brief</a>
         </div>
       </article>
     </template>
@@ -506,6 +517,7 @@
     <script src="/seo.js?v=source-lens-1" defer></script>
     <script src="/ads.js?v=ads-1" defer></script>
     <script src="/visit-stats.js?v=source-lens-1" defer></script>
-    <script src="/app.js?v=trending-1" defer></script>
+    <script src="/story-utils.js?v=1" defer></script>
+    <script src="/app.js?v=daily-briefing-1" defer></script>
   </body>
 </html>

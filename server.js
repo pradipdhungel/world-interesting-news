@@ -1,6 +1,8 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("crypto");
+const { cleanHeadline, eventOverlap, publisherKey } = require("./public/story-utils");
 
 const PORT = process.env.PORT || process.argv[2] || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -23,9 +25,34 @@ const sanatanaJeevanChannelUrl = /^UC[A-Za-z0-9_-]{22}$/.test(sanatanaJeevanChan
   ? `https://www.youtube.com/channel/${sanatanaJeevanChannelId}`
   : "";
 const sanatanaVideosCache = { expiresAt: 0, videos: [], pending: null };
+const recentArticles = new Map();
+const MAX_RECENT_ARTICLES = 1500;
+const ARTICLE_ARCHIVE_FILE = process.env.ARTICLE_ARCHIVE_FILE || "";
+let articleArchiveWritePending = false;
+let articleArchiveDirty = false;
+
+if (ARTICLE_ARCHIVE_FILE) {
+  try {
+    const stored = JSON.parse(fs.readFileSync(ARTICLE_ARCHIVE_FILE, "utf8"));
+    if (Array.isArray(stored)) {
+      stored.slice(-MAX_RECENT_ARTICLES).forEach(([key, article]) => recentArticles.set(key, article));
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn("Could not read the article archive.");
+  }
+}
+
+function newsletterSignupUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch {}
+  return "";
+}
 
 const publicConfig = {
   sanatanaJeevanChannelUrl,
+  newsletterSignupUrl: newsletterSignupUrl(process.env.NEWSLETTER_SIGNUP_URL),
   googleAnalyticsId: process.env.GOOGLE_ANALYTICS_ID || "",
   googleTagManagerId: process.env.GOOGLE_TAG_MANAGER_ID || "",
   googleSearchConsoleVerification: process.env.GOOGLE_SEARCH_CONSOLE_VERIFICATION || "",
@@ -316,7 +343,8 @@ async function fetchGoogleArticles(feedUrls, countryKey, categoryKey, limit) {
   for (const feedUrl of feedUrls) {
     try {
       feedResponse = await fetch(feedUrl, {
-        headers: { "User-Agent": "WorldInterestingNews/1.0" }
+        headers: { "User-Agent": "WorldInterestingNews/1.0" },
+        signal: AbortSignal.timeout(6000)
       });
 
       if (feedResponse.ok) {
@@ -1092,6 +1120,22 @@ function scoreArticle(article) {
   return score + Math.max(0, 4 - article.ageHours / 12);
 }
 
+function storyIdentity(link) {
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    if (url.username || url.password) return "";
+    url.hash = "";
+    if (url.hostname === "news.google.com" && /\/articles\//.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/^\/rss\//, "/");
+      url.search = "";
+    }
+    return `story-${createHash("sha256").update(url.href).digest("hex").slice(0, 32)}`;
+  } catch {
+    return "";
+  }
+}
+
 function parseRss(xml, countryKey, categoryKey, fallbackSource) {
   const itemBlocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
   const now = Date.now();
@@ -1102,23 +1146,128 @@ function parseRss(xml, countryKey, categoryKey, fallbackSource) {
     const source = getSource(block);
     const articleSource = source.name === "Unknown source" && fallbackSource ? fallbackSource : source;
     const ageHours = publishedAt ? Math.max(0, (now - new Date(publishedAt).getTime()) / 3600000) : 999;
+    const link = getTag(block, "link");
+    const rawTitle = getTag(block, "title");
     const article = {
-      id: `${countryKey}-${categoryKey}-${index}-${Buffer.from(getTag(block, "title")).toString("base64").slice(0, 18)}`,
-      title: stripHtml(getTag(block, "title")),
+      id: storyIdentity(link),
+      legacyId: `${countryKey}-${categoryKey}-${index}-${Buffer.from(rawTitle).toString("base64").slice(0, 18)}`,
+      legacySlug: slugify(stripHtml(rawTitle)),
+      title: cleanHeadline(stripHtml(rawTitle), articleSource.name),
       summary: stripHtml(description),
-      url: getTag(block, "link"),
+      url: link,
       source: articleSource,
       publishedAt,
       image: getImageFromRssBlock(block, description),
       country: countries[countryKey]?.name || countries.us.name,
       countryCode: countries[countryKey]?.flagCode || countries.us.flagCode,
+      feedCountry: countryKey,
       category: categoryKey,
       ageHours
     };
     article.interestScore = scoreArticle(article);
     return article;
-  }).filter((article) => article.title && article.url)
+  }).filter((article) => article.title && article.id)
     .sort((a, b) => b.interestScore - a.interestScore);
+}
+
+async function loadFeedArticles(country, category, query, language, limit) {
+  const feeds = !query ? directFeedList(country, language) : [];
+  const results = await Promise.allSettled(feeds.map(async (feed) => {
+    const response = await fetch(feed.url, {
+      headers: { "User-Agent": "WorldInterestingNews/1.0" },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!response.ok) throw new Error(`${feed.name} returned ${response.status}`);
+    return parseRss(await response.text(), country, category, { name: feed.name, url: feed.sourceUrl });
+  }));
+  const direct = dedupeArticles(results.filter((result) => result.status === "fulfilled").flatMap((result) => result.value))
+    .sort((a, b) => b.interestScore - a.interestScore).slice(0, limit);
+  if (direct.length) return direct;
+
+  const articles = await fetchGoogleArticles(buildFeedUrls(country, category, query, language), country, category, limit);
+  if (!articles.length && country === "world" && category === "top" && !query) {
+    return fetchGoogleArticles(buildFeedUrls(country, "world", "", language), country, "world", limit);
+  }
+  return articles;
+}
+
+function rememberArticles(articles, language) {
+  for (const article of articles) {
+    const key = `${language}:${article.id}`;
+    recentArticles.delete(key);
+    recentArticles.set(key, article);
+    if (recentArticles.size > MAX_RECENT_ARTICLES) recentArticles.delete(recentArticles.keys().next().value);
+  }
+  if (!articles.length || !ARTICLE_ARCHIVE_FILE) return;
+  articleArchiveDirty = true;
+  scheduleArticleArchiveWrite();
+}
+
+function scheduleArticleArchiveWrite() {
+  if (articleArchiveWritePending || !articleArchiveDirty) return;
+  articleArchiveWritePending = true;
+  setTimeout(async () => {
+    articleArchiveDirty = false;
+    const tempPath = `${ARTICLE_ARCHIVE_FILE}.tmp`;
+    try {
+      await fs.promises.writeFile(tempPath, JSON.stringify([...recentArticles]));
+      await fs.promises.rename(tempPath, ARTICLE_ARCHIVE_FILE);
+    } catch {
+      console.warn("Could not write the article archive.");
+    } finally {
+      articleArchiveWritePending = false;
+      scheduleArticleArchiveWrite();
+    }
+  }, 1000).unref();
+}
+
+function matchingReports(article, candidates) {
+  const seen = new Set([publisherKey(article), ""]);
+  return candidates.filter((candidate) => {
+    const key = publisherKey(candidate);
+    if (seen.has(key) || candidate.id === article.id || !eventOverlap(article, candidate).length) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
+}
+
+async function handleArticle(response, url) {
+  const id = url.searchParams.get("id") || "";
+  const stableId = /^story-[0-9a-f]{32}$/.test(id);
+  const legacy = id.match(/^([a-z]{2}|world)-([a-z-]+)-\d{1,3}-([A-Za-z0-9+/=]{4,18})$/);
+  if (!stableId && !legacy) return sendJson(response, 404, { error: "Story not found." });
+
+  const countryHint = url.searchParams.get("edition") || url.searchParams.get("country") || legacy?.[1];
+  const categoryHint = url.searchParams.get("section") || url.searchParams.get("category") || legacy?.[2];
+  const languageHint = url.searchParams.get("language");
+  const country = Object.hasOwn(countries, countryHint) ? countryHint : "world";
+  const category = Object.hasOwn(topics, categoryHint) ? categoryHint : "top";
+  const language = Object.hasOwn(languages, languageHint) ? languageHint : "en";
+  const matches = (article) => article.id === id || (legacy && article.legacyId?.endsWith(`-${legacy[3]}`));
+  const slug = (url.searchParams.get("slug") || "").slice(0, 110).replace(/[^\p{L}\p{N} ]+/gu, " ").trim();
+  const matchesLegacy = (article) => matches(article) && (!slug || slugify(article.originalTitle || article.title) === slugify(slug)
+    || slugify(article.title) === slugify(slug)
+    || article.legacySlug === slugify(slug));
+  const editionArticles = () => [...recentArticles.entries()]
+    .filter(([key]) => key.startsWith(`${language}:`)).map(([, article]) => article);
+  const cached = stableId
+    ? recentArticles.get(`${language}:${id}`)
+    : editionArticles().find(matchesLegacy);
+  if (cached) return sendJson(response, 200, { article: cached, related: matchingReports(cached, editionArticles()) });
+
+  // Lookup hints narrow public feed requests. Only an exact story identity (or a legacy headline match) can resolve a link.
+  const lookups = [loadFeedArticles(country, category, "", language, 80)];
+  if (slug.length >= 12) lookups.push(loadFeedArticles(country, category, slug, language, 80));
+  const feeds = await Promise.allSettled(lookups);
+  const candidates = feeds.filter((feed) => feed.status === "fulfilled").flatMap((feed) => feed.value);
+  const found = candidates.find(stableId ? matches : matchesLegacy);
+  if (!found) {
+    const unavailable = feeds.every((feed) => feed.status === "rejected");
+    return sendJson(response, unavailable ? 503 : 404, { error: unavailable ? "The source feed is temporarily unavailable." : "This story is no longer available in the live feeds." });
+  }
+  const [article, ...related] = await translateArticles([found, ...matchingReports(found, candidates)], language);
+  rememberArticles([article, ...related], language);
+  return sendJson(response, 200, { article, related });
 }
 
 async function handleNews(request, response, url) {
@@ -1126,8 +1275,9 @@ async function handleNews(request, response, url) {
   const category = (url.searchParams.get("category") || "top").toLowerCase();
   const language = (url.searchParams.get("language") || "en").toLowerCase();
   const query = (url.searchParams.get("q") || "").trim();
-  const limit = Math.min(Number(url.searchParams.get("limit")) || 24, 48);
-  const cacheKey = `${country}:${category}:${language}:${query}:${limit}`;
+  const limit = Math.max(1, Math.min(Number.parseInt(url.searchParams.get("limit"), 10) || 24, 48));
+  const compact = url.searchParams.get("view") === "compact";
+  const cacheKey = `${country}:${category}:${language}:${query}:${limit}:${compact}`;
   const cached = cache.get(cacheKey);
 
   if (cached && Date.now() - cached.createdAt < 5 * 60 * 1000) {
@@ -1136,40 +1286,10 @@ async function handleNews(request, response, url) {
   }
 
   try {
-    const nativeFeeds = !query ? directFeedList(country, language) : [];
-    let articles = [];
-
-    if (nativeFeeds.length) {
-      const feedResults = await Promise.allSettled(nativeFeeds.map(async (feed) => {
-        const feedResponse = await fetch(feed.url, {
-          headers: { "User-Agent": "WorldInterestingNews/1.0" }
-        });
-        if (!feedResponse.ok) {
-          throw new Error(`${feed.name} returned ${feedResponse.status}`);
-        }
-        const xml = await feedResponse.text();
-        return parseRss(xml, country, category, { name: feed.name, url: feed.sourceUrl });
-      }));
-
-      articles = dedupeArticles(feedResults
-        .filter((result) => result.status === "fulfilled")
-        .flatMap((result) => result.value))
-        .sort((a, b) => b.interestScore - a.interestScore)
-        .slice(0, limit);
-    }
-
-    if (!articles.length) {
-      const feedUrls = buildFeedUrls(country, category, query, language);
-      articles = await fetchGoogleArticles(feedUrls, country, category, limit);
-    }
-
-    if (!articles.length && country === "world" && category === "top") {
-      const fallbackUrls = buildFeedUrls(country, "world", query, language);
-      articles = await fetchGoogleArticles(fallbackUrls, country, "world", limit);
-    }
-
-    articles = await enrichArticleImages(articles);
-    articles = await translateArticles(articles, language);
+    let articles = await loadFeedArticles(country, category, query, language, limit);
+    if (!compact) articles = await enrichArticleImages(articles);
+    articles = (await translateArticles(articles, language)).map((article) => ({ ...article, language }));
+    rememberArticles(articles, language);
 
     const payload = {
       updatedAt: new Date().toISOString(),
@@ -1180,7 +1300,7 @@ async function handleNews(request, response, url) {
       articles
     };
 
-    latestArticles = articles.slice(0, 48);
+    if (!compact) latestArticles = articles.slice(0, 48);
     cache.set(cacheKey, { createdAt: Date.now(), payload });
     sendJson(response, 200, payload);
   } catch (error) {
@@ -1232,8 +1352,7 @@ function handleSitemap(request, response) {
     sitemapUrl(`${baseUrl}/authors/editorial-team.html`, now, "monthly", "0.6"),
     ...Object.keys(topics).map((category) => sitemapUrl(`${baseUrl}/?category=${category}`, now, "hourly", "0.7")),
     ...latestArticles.map((article) => {
-      const articleUrl = `${baseUrl}/article.html?id=${encodeURIComponent(article.id)}&slug=${slugify(article.title)}`;
-      return sitemapUrl(articleUrl, new Date(article.publishedAt || Date.now()).toISOString(), "daily", "0.8");
+      return sitemapUrl(`${baseUrl}${publicArticlePath(article)}`, new Date(article.publishedAt || Date.now()).toISOString(), "daily", "0.8");
     })
   ];
 
@@ -1248,11 +1367,19 @@ ${urls.join("\n")}
 </urlset>`);
 }
 
+function publicArticlePath(article) {
+  const params = new URLSearchParams({ id: article.id, slug: slugify(article.originalTitle || article.title) });
+  if (article.feedCountry && article.feedCountry !== "world") params.set("edition", article.feedCountry);
+  if (article.category && article.category !== "top") params.set("section", article.category);
+  if (article.language && article.language !== "en") params.set("language", article.language);
+  return `/article.html?${params}`;
+}
+
 function handleRss(request, response) {
   const baseUrl = publicBaseUrl(request);
   const now = new Date().toUTCString();
   const items = latestArticles.slice(0, 30).map((article) => {
-    const link = `${baseUrl}/article.html?id=${encodeURIComponent(article.id)}&slug=${slugify(article.title)}`;
+    const link = `${baseUrl}${publicArticlePath(article)}`;
     return `<item>
       <title>${xmlEscape(article.title)}</title>
       <description>${xmlEscape(article.summary || SITE_DESCRIPTION)}</description>
@@ -1298,7 +1425,7 @@ function handleNotFound(request, response) {
   <meta name="robots" content="noindex, follow">
   <title>Page not found | ${htmlEscape(SITE_NAME)}</title>
   <link rel="canonical" href="${htmlEscape(baseUrl)}/404.html">
-  <link rel="stylesheet" href="/styles.css?v=listen-brief-1">
+  <link rel="stylesheet" href="/styles.css?v=daily-briefing-1">
 </head>
 <body>
   <main class="static-page">
@@ -1356,6 +1483,11 @@ const server = http.createServer((request, response) => {
 
   if (url.pathname === "/api/news") {
     handleNews(request, response, url);
+    return;
+  }
+
+  if (url.pathname === "/api/article") {
+    handleArticle(response, url).catch(() => sendJson(response, 503, { error: "Unable to load this brief right now." }));
     return;
   }
 

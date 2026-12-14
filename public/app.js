@@ -18,12 +18,14 @@ const state = {
   shortPlaying: true,
   shortTimer: null,
   shortStartedAt: 0,
-  shortAutoOpened: false,
+  shortOpener: null,
   userCountry: "",
   query: "",
   returningStories: [],
   returningLastVisitedAt: "",
   returningDismissed: false,
+  myNewsFeeds: new Map(),
+  myNewsRequest: null,
   briefingRadarItems: [],
   briefingRadarLoading: false,
   briefingRadarRequestId: 0,
@@ -33,6 +35,29 @@ const state = {
   gameAnswered: false,
   coverageByArticleId: new Map()
 };
+
+const homeVisit = recordHomeVisit();
+
+function recordHomeVisit() {
+  const key = "worldNewsHomeVisit";
+  const now = Date.now();
+  try {
+    const entry = JSON.parse(localStorage.getItem(key) || "{}");
+    const lastActive = Number(entry.lastActive) || 0;
+    const newVisit = lastActive && now - lastActive >= 30 * 60_000;
+    const previous = newVisit ? lastActive : (Number(entry.previous) || 0);
+    localStorage.setItem(key, JSON.stringify({ previous, lastActive: now }));
+    return { previous, returning: Boolean(newVisit && now - lastActive <= 7 * 24 * 60 * 60_000) };
+  } catch {
+    return { previous: 0, returning: false };
+  }
+}
+
+function trackNewsEvent(name) {
+  if (navigator.doNotTrack === "1" || navigator.globalPrivacyControl === true) return;
+  if (typeof window.gtag === "function") window.gtag("event", name);
+  else if (window.dataLayer) window.dataLayer.push({ event: name });
+}
 
 const countrySelect = document.querySelector("#country-select");
 const countryPicker = document.querySelector("#country-picker");
@@ -158,6 +183,7 @@ const mobilePanel = document.querySelector("#mobile-panel");
 const themeToggle = document.querySelector("#theme-toggle");
 const shortsNavButton = document.querySelector("#shorts-nav-button");
 const mobileShortsButton = document.querySelector("#mobile-shorts-button");
+const quickShortsButton = document.querySelector("#quick-shorts-button");
 const shortsSection = document.querySelector("#shorts-section");
 const shortMedia = document.querySelector("#short-media");
 const shortCategory = document.querySelector("#short-category");
@@ -201,7 +227,7 @@ const translations = {
     allSources: "All sources",
     refresh: "Refresh",
     reset: "Reset",
-    sourceCta: "Read from source",
+    sourceCta: "Read brief",
     continueKicker: "Continue",
     continueTitle: "Pick up where you left off",
     continueSummary: "Stories you opened recently stay here so you can come back faster.",
@@ -244,7 +270,7 @@ const translations = {
     allSources: "सभी स्रोत",
     refresh: "ताज़ा करें",
     reset: "रीसेट",
-    sourceCta: "स्रोत से पढ़ें",
+    sourceCta: "संक्षेप पढ़ें",
     continueKicker: "जारी रखें",
     continueTitle: "यहीं से फिर शुरू करें",
     continueSummary: "जो खबरें आपने खोली हैं वे अगली बार जल्दी लौटने के लिए यहां रहेंगी।",
@@ -274,7 +300,7 @@ const translations = {
     allSources: "सबै स्रोत",
     refresh: "ताजा गर्नुहोस्",
     reset: "रिसेट",
-    sourceCta: "स्रोतबाट पढ्नुहोस्",
+    sourceCta: "संक्षेप पढ्नुहोस्",
     continueKicker: "जारी राख्नुहोस्",
     continueTitle: "तपाईंले छोडेको ठाउँबाट सुरु गर्नुहोस्",
     continueSummary: "तपाईंले हालै खोलेका समाचारहरू फेरि फर्कन सजिलो बनाउन यहाँ रहनेछन्।",
@@ -304,7 +330,7 @@ const translations = {
     allSources: "Todas las fuentes",
     refresh: "Actualizar",
     reset: "Restablecer",
-    sourceCta: "Leer en la fuente",
+    sourceCta: "Leer el resumen",
     continueKicker: "Continuar",
     continueTitle: "Retoma donde lo dejaste",
     continueSummary: "Las historias que abriste recientemente se guardan aqui para volver mas rapido.",
@@ -334,7 +360,7 @@ const translations = {
     allSources: "Toutes les sources",
     refresh: "Actualiser",
     reset: "Reinitialiser",
-    sourceCta: "Lire la source",
+    sourceCta: "Lire le résumé",
     continueKicker: "Reprendre",
     continueTitle: "Reprenez la ou vous vous etiez arrete",
     continueSummary: "Les articles ouverts recemment restent ici pour vous aider a revenir plus vite.",
@@ -435,11 +461,13 @@ function persistBriefingContext(briefing = currentBriefingDraft()) {
 }
 
 function articleLink(article, briefing = currentBriefingDraft()) {
-  const slug = window.NewsSeo ? NewsSeo.slugify(article.title) : article.id;
+  const slug = window.NewsSeo ? NewsSeo.slugify(article.originalTitle || article.title) : article.id;
   const params = new URLSearchParams({
     id: article.id,
     slug
   });
+  if (article.feedCountry && article.feedCountry !== "world") params.set("edition", article.feedCountry);
+  if (article.category && article.category !== "top") params.set("section", article.category);
   if (briefing.country && briefing.country !== "world") params.set("country", briefing.country);
   if (briefing.category && briefing.category !== "top") params.set("category", briefing.category);
   if (briefing.language && briefing.language !== "en") params.set("language", briefing.language);
@@ -633,20 +661,6 @@ function stopShortTimer() {
   }
 }
 
-function shortsClosedThisSession() {
-  try {
-    return sessionStorage.getItem("worldNewsShortsClosed") === "true";
-  } catch {
-    return false;
-  }
-}
-
-function markShortsClosed() {
-  try {
-    sessionStorage.setItem("worldNewsShortsClosed", "true");
-  } catch {}
-}
-
 function startShortTimer() {
   stopShortTimer();
   if (!state.shortPlaying || !state.shorts.length) return;
@@ -687,53 +701,32 @@ function renderCurrentShort() {
   startShortTimer();
 }
 
-async function fetchShortArticlesForCountry(country) {
-  if (!country || country === "world") return [];
-  const params = new URLSearchParams({
-    country,
-    category: categorySelect.value || "top",
-    limit: "12",
-    language: languageSelect.value || "en"
-  });
-
-  try {
-    const response = await fetch(`/api/news?${params.toString()}`);
-    const payload = await response.json();
-    if (!response.ok || !Array.isArray(payload.articles)) return [];
-    return sortArticles(payload.articles).slice(0, 12);
-  } catch {
-    return [];
-  }
-}
-
-async function prepareShorts(preferUserCountry = false) {
-  const shouldUseLocalShorts = preferUserCountry && countrySelect.value === "world" && state.userCountry;
-  const localArticles = shouldUseLocalShorts ? await fetchShortArticlesForCountry(state.userCountry) : [];
-  state.shorts = localArticles.length ? localArticles : sortArticles(sourceFilteredArticles()).slice(0, 12);
-  if (state.shortIndex >= state.shorts.length) state.shortIndex = 0;
-}
-
-async function openShorts(options = {}) {
+function openShorts(event) {
   if (!shortsSection) return;
-  const { auto = false, preferUserCountry = false } = options;
-  await prepareShorts(preferUserCountry);
-  if (!state.shorts.length) return;
+  state.shorts = sortArticles(sourceFilteredArticles()).slice(0, 12);
+  if (!state.shorts.length) return showToast("Shorts will be available when the news feed loads.");
+  if (state.shortIndex >= state.shorts.length) state.shortIndex = 0;
+  state.shortOpener = event?.currentTarget;
+  state.shortPlaying = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   shortsSection.hidden = false;
   closeMobileMenu();
   renderCurrentShort();
-  if (auto) state.shortAutoOpened = true;
+  shortClose?.focus({ preventScroll: true });
   requestAnimationFrame(() => {
     const headerHeight = document.querySelector(".topbar")?.offsetHeight || 0;
     const top = shortsSection.getBoundingClientRect().top + window.scrollY - headerHeight - 18;
-    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    window.scrollTo({ top: Math.max(0, top), behavior });
   });
 }
 
 function closeShorts() {
-  if (!shortsSection) return;
+  if (!shortsSection || shortsSection.hidden) return;
   shortsSection.hidden = true;
   stopShortTimer();
-  markShortsClosed();
+  const returnTo = state.shortOpener?.getClientRects().length ? state.shortOpener : quickShortsButton;
+  returnTo?.focus();
+  state.shortOpener = null;
 }
 
 function nextShort() {
@@ -1409,11 +1402,6 @@ function countryNameById(countryId) {
   return state.countries.find((country) => country.id === countryId)?.name || countryId;
 }
 
-function articleMatchesMyNews(article, preferences) {
-  const articleCountry = String(article.countryCode || "").toLowerCase();
-  return preferences.countries.includes(articleCountry) || preferences.categories.includes(article.category);
-}
-
 function interestMatchesArticle(article, type, value) {
   if (type === "countries") {
     return String(article.countryCode || "").toLowerCase() === String(value || "").toLowerCase();
@@ -1436,15 +1424,19 @@ function interestLabel(type, value) {
   return type === "countries" ? countryNameById(value) : normalizeCategory(value);
 }
 
-function interestDigestItems(preferences) {
-  const interests = [
+function newsInterests(preferences) {
+  return [
     ...preferences.countries.map((value) => ({ type: "countries", value })),
     ...preferences.categories.map((value) => ({ type: "categories", value }))
   ];
+}
 
-  return interests
+function interestDigestItems(preferences) {
+  return newsInterests(preferences)
     .map((interest) => {
-      const items = sortArticles(state.articles.filter((article) => interestMatchesArticle(article, interest.type, interest.value))).slice(0, 3);
+      const latest = state.myNewsFeeds.get(`${interest.type}:${interest.value}`);
+      const source = latest || state.articles.filter((article) => interestMatchesArticle(article, interest.type, interest.value));
+      const items = sortArticlesByValue(source, "newest").slice(0, 3);
       return {
         ...interest,
         label: interestLabel(interest.type, interest.value),
@@ -1458,6 +1450,46 @@ function interestDigestItems(preferences) {
       if (itemGap) return itemGap;
       return a.label.localeCompare(b.label);
     });
+}
+
+async function refreshFollowedNews(preferences) {
+  if (!state.languages.length) return;
+  const interests = newsInterests(preferences);
+  if (!interests.length) {
+    state.myNewsRequest = null;
+    state.myNewsFeeds.clear();
+    return;
+  }
+  const language = languageSelect.value || "en";
+  const key = JSON.stringify([language, interests]);
+  const prior = state.myNewsRequest;
+  if (prior?.key === key && (prior.loading || Date.now() < prior.refreshAt)) return;
+
+  const request = { key, loading: true, failures: 0, refreshAt: 0 };
+  state.myNewsRequest = request;
+  if (prior?.key !== key) state.myNewsFeeds.clear();
+
+  for (let index = 0; index < interests.length; index += 3) {
+    const batch = interests.slice(index, index + 3);
+    const results = await Promise.allSettled(batch.map(async ({ type, value }) => {
+      const briefing = interestBriefing(type, value);
+      const query = new URLSearchParams({ country: briefing.country, category: briefing.category, language, limit: "8", view: "compact" });
+      const response = await fetch(`/api/news?${query}`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error("Unable to load followed feed");
+      const { articles } = await response.json();
+      if (!Array.isArray(articles)) throw new Error("Invalid followed feed");
+      return articles;
+    }));
+    if (state.myNewsRequest !== request) return;
+    results.forEach((result, position) => {
+      const { type, value } = batch[position];
+      if (result.status === "fulfilled") state.myNewsFeeds.set(`${type}:${value}`, result.value);
+      else request.failures += 1;
+    });
+  }
+  request.loading = false;
+  request.refreshAt = Date.now() + (request.failures ? 60_000 : 300_000);
+  renderMyNews();
 }
 
 function renderMyNewsDigest(preferences) {
@@ -1492,7 +1524,7 @@ function renderMyNewsDigest(preferences) {
       ${interest.items.length > 1 ? `
         <div class="my-news-digest-list">
           ${interest.items.slice(1).map((item) => `
-            <a href="${escapeHtml(articleLink(item))}">
+            <a href="${escapeHtml(articleLink(item, interest.briefing))}">
               <strong>${escapeHtml(item.source?.name || "Source")}</strong>
               <span>${escapeHtml(item.title)}</span>
             </a>
@@ -1525,17 +1557,21 @@ function renderMyNews() {
   if (!myNewsSection || !myNewsPreferences || !myNewsGrid) return;
   const preferences = readMyNewsPreferences();
   const hasPreferences = preferences.countries.length || preferences.categories.length;
-  const matches = hasPreferences
-    ? sortArticles(state.articles.filter((article) => articleMatchesMyNews(article, preferences))).slice(0, 6)
-    : [];
+  void refreshFollowedNews(preferences);
+  const interestItems = interestDigestItems(preferences);
+  const matches = new Map();
+  interestItems.forEach((interest) => interest.items.forEach((item) => {
+    if (!matches.has(item.id)) matches.set(item.id, { item, briefing: interest.briefing });
+  }));
+  const latest = [...matches.values()].sort((a, b) => Date.parse(b.item.publishedAt) - Date.parse(a.item.publishedAt)).slice(0, 3);
   const followCount = preferences.countries.length + preferences.categories.length;
+  const request = state.myNewsRequest;
 
   if (myNewsStatus) {
-    myNewsStatus.textContent = !followCount
-      ? myNewsText("statusEmpty")
-      : followCount === 1
-        ? myNewsText("statusOne")
-        : myNewsText("statusMany").replace("{count}", String(followCount));
+    myNewsStatus.hidden = !followCount;
+    myNewsStatus.textContent = request?.loading ? "Checking your followed feeds…"
+      : request?.failures ? "Some followed feeds are temporarily unavailable."
+        : latest.length ? "Most recent from the countries and topics you follow." : "No new headlines are available for these follows yet.";
   }
   myNewsPreferences.innerHTML = "";
   if (myNewsDigestGrid) myNewsDigestGrid.innerHTML = "";
@@ -1569,26 +1605,26 @@ function renderMyNews() {
   }
 
   if (myNewsSummary) {
-    myNewsSummary.textContent = hasPreferences
-      ? matches.length
-        ? myNewsText("summaryMatches").replace("{count}", String(matches.length))
-        : myNewsText("summaryWaiting")
-      : myNewsText("intro");
+    myNewsSummary.textContent = hasPreferences ? "Your countries and topics, in one place." : myNewsText("intro");
   }
 
   if (!hasPreferences) {
     if (myNewsDigest) myNewsDigest.hidden = true;
-    myNewsGrid.innerHTML = `<div class="my-news-empty">${myNewsText("emptyStart")}</div>`;
     return;
   }
 
-  if (!matches.length) {
-    myNewsGrid.innerHTML = `<div class="my-news-empty">${myNewsText("emptyWaiting")}</div>`;
-    return;
-  }
-
-  matches.forEach((article) => {
-    myNewsGrid.appendChild(createArticleCard(article, "my-news-card"));
+  latest.forEach(({ item, briefing }, index) => {
+    const row = document.createElement("li");
+    const link = createCompactStory(item, index + 1);
+    link.href = articleLink(item, briefing);
+    if (homeVisit.previous && Date.parse(item.publishedAt) > homeVisit.previous) {
+      const badge = document.createElement("em");
+      badge.className = "new-headline";
+      badge.textContent = "New since last visit";
+      link.querySelector("small").append(" · ", badge);
+    }
+    row.appendChild(link);
+    myNewsGrid.appendChild(row);
   });
 }
 
@@ -1596,12 +1632,14 @@ function savedArticleShape(article) {
   return {
     id: article.id,
     title: article.title,
+    originalTitle: article.originalTitle,
     summary: article.summary,
     url: article.url,
     image: article.image,
     category: article.category,
     country: article.country,
     countryCode: article.countryCode,
+    feedCountry: article.feedCountry,
     publishedAt: article.publishedAt,
     updatedAt: article.updatedAt || article.publishedAt,
     interestScore: article.interestScore || 0,
@@ -2837,84 +2875,23 @@ function generatedImageLabel(article) {
   return keywords.length ? keywords.join(" / ") : normalizeCategory(article.category);
 }
 
-function cleanCoverageTitle(value) {
-  return String(value || "")
-    .replace(/\s+-\s+[^-]+$/, "")
-    .replace(/\s+\|\s+.+$/, "")
-    .trim();
-}
-
-function titleSignal(article) {
-  return cleanCoverageTitle(article?.title)
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function storySignalTokens(article) {
-  const words = `${titleSignal(article)} ${article?.summary || ""} ${article?.category || ""} ${article?.country || ""}`
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, " ")
-    .split(/\s+/)
-    .filter((word) => word.length > 3 && !stopWords.has(word));
-  return [...new Set(words)].slice(0, 10);
-}
-
-function sharedTokenCount(first, second) {
-  let count = 0;
-  first.forEach((token) => {
-    if (second.has(token)) count += 1;
-  });
-  return count;
-}
-
 function coverageClusters(articles) {
   const clusters = [];
-  const candidates = sortArticles(articles).slice(0, 18);
-
-  candidates.forEach((article) => {
-    const tokenSet = new Set(storySignalTokens(article));
-    if (!tokenSet.size) return;
-
-    let bestCluster = null;
-    let bestScore = 0;
-
-    clusters.forEach((cluster) => {
-      const shared = sharedTokenCount(tokenSet, cluster.tokens);
-      const sameCategory = article.category === cluster.category;
-      const sameCountry = article.countryCode === cluster.countryCode;
-      const score = (shared * 3) + (sameCategory ? 2 : 0) + (sameCountry ? 1 : 0);
-      const qualifies = shared >= 2 || (shared >= 1 && sameCategory && cluster.items.length < 3);
-      if (qualifies && score > bestScore) {
-        bestCluster = cluster;
-        bestScore = score;
-      }
-    });
-
-    if (bestCluster) {
-      bestCluster.items.push(article);
-      tokenSet.forEach((token) => bestCluster.tokens.add(token));
-      return;
-    }
-
-    clusters.push({
-      lead: article,
-      items: [article],
-      tokens: tokenSet,
-      category: article.category,
-      countryCode: article.countryCode
-    });
+  sortArticlesByValue(articles, "newest").forEach((article) => {
+    if (!WorldNewsStory.publisherKey(article)) return;
+    const match = clusters.find(({ items }) => items.every((item) => WorldNewsStory.eventOverlap(item, article).length));
+    if (match) match.items.push(article);
+    else clusters.push({ lead: article, items: [article] });
   });
 
   return clusters
     .map((cluster) => {
-      const sources = [...new Set(cluster.items.map((item) => item.source?.name).filter(Boolean))];
+      const publisherMap = new Map(cluster.items.map((item) => [WorldNewsStory.publisherKey(item), item.source?.name || "Publisher"]));
       return {
         ...cluster,
-        sources,
+        sources: [...publisherMap.values()],
         countries: [...new Set(cluster.items.map((item) => item.country).filter(Boolean))],
-        keywords: [...cluster.tokens].slice(0, 4)
+        keywords: cluster.items[1] ? WorldNewsStory.eventOverlap(cluster.lead, cluster.items[1]).slice(0, 4) : []
       };
     })
     .filter((cluster) => cluster.items.length >= 2 && cluster.sources.length >= 2)
@@ -2928,9 +2905,9 @@ function coverageClusters(articles) {
     .slice(0, 3);
 }
 
-function buildCoverageByArticleId(articles) {
+function buildCoverageByArticleId(clusters) {
   const coverage = new Map();
-  coverageClusters(articles).forEach((cluster) => {
+  clusters.forEach((cluster) => {
     const sourceCount = cluster.sources.length;
     const storyCount = cluster.items.length;
     cluster.items.forEach((item) => {
@@ -3307,11 +3284,10 @@ function renderSmartBriefing(articles) {
   `;
 }
 
-function renderCoverageWatch(articles) {
+function renderCoverageWatch(clusters) {
   if (!coverageWatch || !coverageWatchGrid) return;
   coverageWatchGrid.innerHTML = "";
 
-  const clusters = coverageClusters(articles);
   if (!clusters.length) {
     coverageWatch.hidden = true;
     return;
@@ -3320,7 +3296,7 @@ function renderCoverageWatch(articles) {
   coverageWatch.hidden = false;
   const totalSources = [...new Set(clusters.flatMap((cluster) => cluster.sources))].length;
   if (coverageWatchSummary) {
-    coverageWatchSummary.textContent = `${clusters.length} topics have multi-publisher coverage across ${totalSources} sources in this briefing.`;
+    coverageWatchSummary.textContent = `${clusters.length} ${clusters.length === 1 ? "story has" : "stories have"} matching reports across ${totalSources} publishers in this briefing.`;
   }
   if (coverageWatchCta) coverageWatchCta.href = articleLink(clusters[0].lead);
 
@@ -3353,7 +3329,7 @@ function renderCoverageWatch(articles) {
           ${cluster.items.slice(0, 3).map((item) => `
             <a href="${escapeHtml(articleLink(item))}">
               <strong>${escapeHtml(item.source?.name || "Source")}</strong>
-              <span>${escapeHtml(cleanCoverageTitle(item.title).slice(0, 88) || item.title)}</span>
+              <span>${escapeHtml(WorldNewsStory.cleanHeadline(item.title, item.source?.name))}</span>
             </a>
           `).join("")}
         </div>
@@ -3597,7 +3573,13 @@ function renderTrending(articles) {
   trendingSummary.textContent = hasRecent
     ? "Headlines from the past 48 hours, ranked by freshness and headline signals."
     : "Most recent headlines matching your filters.";
-  ranked.slice(0, 6).forEach((article, index) => {
+  const picks = [];
+  for (const article of ranked) {
+    if (picks.some((item) => item.id === article.id || WorldNewsStory.eventOverlap(item, article).length)) continue;
+    picks.push(article);
+    if (picks.length === 3) break;
+  }
+  picks.forEach((article, index) => {
     const item = document.createElement("li");
     item.appendChild(createCompactStory(article, index + 1));
     trendingList.appendChild(item);
@@ -3609,7 +3591,7 @@ async function loadSanatanaJeevan(channelUrl) {
 
   const section = document.querySelector("#sanatana-jeevan");
   const channelLink = document.querySelector("#sanatana-jeevan-channel");
-  const videoList = document.querySelector("#sanatana-jeevan-videos");
+  const feature = document.querySelector("#sanatana-jeevan-feature");
   channelLink.href = channelUrl;
   section.hidden = false;
 
@@ -3618,27 +3600,23 @@ async function loadSanatanaJeevan(channelUrl) {
     if (!response.ok) return;
     const { videos } = await response.json();
     if (!videos.length) return;
+    const { id, title } = videos[0];
+    const link = document.createElement("a");
+    link.className = "channel-video";
+    link.href = `https://www.youtube.com/watch?v=${id}`;
 
-    videoList.replaceChildren(...videos.map(({ id, title }) => {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.className = "channel-video";
-      link.href = `https://www.youtube.com/watch?v=${id}`;
+    const image = document.createElement("img");
+    image.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+    image.alt = "";
+    image.loading = "lazy";
+    image.width = 320;
+    image.height = 180;
 
-      const image = document.createElement("img");
-      image.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-      image.alt = "";
-      image.loading = "lazy";
-      image.width = 320;
-      image.height = 180;
-
-      const label = document.createElement("strong");
-      label.textContent = title;
-      link.append(image, label);
-      item.appendChild(link);
-      return item;
-    }));
-    videoList.hidden = false;
+    const label = document.createElement("strong");
+    label.textContent = title;
+    link.append(image, label);
+    feature.replaceChildren(link);
+    feature.hidden = false;
   } catch {
     // Keep the channel link available if the videos cannot be loaded.
   }
@@ -3675,14 +3653,17 @@ function renderCategorySections(articles) {
 function renderArticles() {
   grid.innerHTML = "";
   const articles = sortArticles(sourceFilteredArticles());
-  state.coverageByArticleId = buildCoverageByArticleId(articles);
-  localStorage.setItem("worldNewsArticles", JSON.stringify(state.articles));
-  localStorage.setItem("worldNewsVisibleArticles", JSON.stringify(articles));
+  const clusters = coverageClusters(articles);
+  state.coverageByArticleId = buildCoverageByArticleId(clusters);
+  try {
+    localStorage.setItem("worldNewsArticles", JSON.stringify(state.articles));
+    localStorage.setItem("worldNewsVisibleArticles", JSON.stringify(articles));
+  } catch {}
   feedLabel.textContent = `${articles.length} ${currentText().sourcedStories}`;
   renderCategoryNavigation();
   renderBreakingNews(articles);
   renderSmartBriefing(articles);
-  renderCoverageWatch(articles);
+  renderCoverageWatch(clusters);
   renderNewsTimeline(articles);
   renderNewsGame(articles);
   renderSavedBriefings();
@@ -3722,7 +3703,10 @@ function updateHeading(payload) {
   const category = normalizeCategory(payload.category || categorySelect.value);
   const queryText = payload.query ? text.query.replace("{query}", payload.query) : "";
 
-  pageTitle.textContent = text.heading
+  const globalHeadline = languageSelect.value === "en" && countrySelect.value === "world"
+    ? (payload.category === "top" ? "Top stories around the world" : `${category} around the world`)
+    : "";
+  pageTitle.textContent = globalHeadline ? `${globalHeadline}${queryText}` : text.heading
     .replace("{category}", category)
     .replace("{country}", country)
     .replace("{query}", queryText);
@@ -3731,7 +3715,7 @@ function updateHeading(payload) {
   if (window.NewsSeo) {
     const querySuffix = payload.query ? ` matching ${payload.query}` : "";
     NewsSeo.setPageMeta({
-      title: `${category} News in ${country}${querySuffix} | World Interesting News`,
+      title: `${globalHeadline || `${category} News in ${country}`}${querySuffix} | World Interesting News`,
       description: `Latest ${category.toLowerCase()} headlines in ${country}${querySuffix}, with source attribution, related stories, AI insight, and links to original publishers.`,
       canonical: payload.query ? "/" : window.location.pathname,
       robots: payload.query ? "noindex, follow" : "index, follow, max-image-preview:large"
@@ -3770,9 +3754,6 @@ async function loadNews() {
     renderArticles();
     saveBriefingSnapshot(payload.articles);
     loadBriefingRadar();
-    if (!state.shortAutoOpened && !shortsClosedThisSession()) {
-      openShorts({ auto: true, preferUserCountry: true });
-    }
   } catch (error) {
     renderContinueReading();
     grid.innerHTML = "";
@@ -3791,9 +3772,16 @@ async function loadMeta() {
   state.userCountry = browserCountryCode() || meta.defaultCountry || "";
   if (window.NewsSeo) {
     NewsSeo.injectAnalytics(meta.publicConfig || {});
+    if (homeVisit.returning) trackNewsEvent("return_visit_7d");
   }
   if (window.WorldNewsAds) {
     WorldNewsAds.initAds(meta.publicConfig || {});
+  }
+  const signupUrl = meta.publicConfig?.newsletterSignupUrl;
+  if (signupUrl) {
+    document.querySelector("[data-newsletter-signup]").href = signupUrl;
+    document.querySelector("#newsletter").hidden = false;
+    document.querySelectorAll("[data-newsletter-link]").forEach((link) => { link.hidden = false; });
   }
   void loadSanatanaJeevan(meta.publicConfig?.sanatanaJeevanChannelUrl);
 
@@ -3870,6 +3858,7 @@ themeToggle?.addEventListener("click", () => {
 });
 shortsNavButton?.addEventListener("click", openShorts);
 mobileShortsButton?.addEventListener("click", openShorts);
+quickShortsButton?.addEventListener("click", openShorts);
 shortPrev?.addEventListener("click", previousShort);
 shortNext?.addEventListener("click", nextShort);
 shortPlay?.addEventListener("click", toggleShortPlayback);
@@ -4002,18 +3991,21 @@ resetButton.addEventListener("click", () => {
   selectCountry("world");
 });
 
+document.querySelector("main")?.addEventListener("click", (event) => {
+  const link = event.target.closest('a[href^="/article.html?"]');
+  if (link) trackNewsEvent("homepage_story_open");
+});
+
 searchForm.addEventListener("submit", (event) => {
   event.preventDefault();
   state.query = searchInput.value.trim();
+  const filters = searchForm.closest("details");
+  if (filters) {
+    filters.open = false;
+    filters.querySelector("summary")?.focus();
+  }
   updateUrlState();
   loadNews();
-});
-
-document.querySelector(".newsletter-form")?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const input = event.currentTarget.querySelector("input");
-  input.value = "";
-  input.placeholder = "Thanks for signing up";
 });
 
 initTheme();

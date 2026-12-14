@@ -1,8 +1,17 @@
 const params = new URLSearchParams(window.location.search);
 const articleId = params.get("id");
-const articles = JSON.parse(localStorage.getItem("worldNewsArticles") || "[]");
-const article = articles.find((item) => item.id === articleId);
+const articles = readFeedArticles();
+let article = articles.find((item) => item?.id === articleId || item?.legacyId === articleId);
 const LAST_BRIEFING_CONTEXT_KEY = "worldNewsLastBriefingContext";
+
+function readFeedArticles() {
+  try {
+    const value = JSON.parse(localStorage.getItem("worldNewsArticles") || "[]");
+    return Array.isArray(value) ? value.filter((item) => item?.id && item.title) : [];
+  } catch {
+    return [];
+  }
+}
 
 const media = document.querySelector("#reader-media");
 const source = document.querySelector("#reader-source");
@@ -111,11 +120,13 @@ function readingTime(article) {
 }
 
 function articleLink(item) {
-  const slug = window.NewsSeo ? NewsSeo.slugify(item.title) : item.id;
+  const slug = window.NewsSeo ? NewsSeo.slugify(item.originalTitle || item.title) : item.id;
   const nextParams = new URLSearchParams({
     id: item.id,
     slug
   });
+  if (item.feedCountry && item.feedCountry !== "world") nextParams.set("edition", item.feedCountry);
+  if (item.category && item.category !== "top") nextParams.set("section", item.category);
   if (briefing.country && briefing.country !== "world") nextParams.set("country", briefing.country);
   if (briefing.category && briefing.category !== "top") nextParams.set("category", briefing.category);
   if (briefing.language && briefing.language !== "en") nextParams.set("language", briefing.language);
@@ -218,13 +229,6 @@ function keywordsForArticle(article) {
   if (window.NewsSeo) return NewsSeo.keywordsFor(article);
   return [article.category, article.country, article.source?.name].filter(Boolean);
 }
-
-const COVERAGE_STOP_WORDS = new Set([
-  "about", "after", "again", "amid", "among", "around", "because", "before", "being",
-  "below", "between", "brief", "could", "during", "first", "from", "global", "headline",
-  "latest", "their", "there", "these", "thing", "this", "those", "through", "today",
-  "under", "until", "what", "where", "which", "while", "with", "world", "would"
-]);
 
 function escapeHtml(value) {
   return String(value || "")
@@ -349,27 +353,30 @@ async function initAds() {
   }
 }
 
-function renderMissing() {
+function renderMissing(unavailable = false) {
   if (coverageCompass) coverageCompass.hidden = true;
   renderBriefingReturn();
-  title.textContent = "Story not found";
-  summary.textContent = "Please return to the news list and open the story again.";
-  keyPoints.innerHTML = "<li>The story data is no longer available in this browser session.</li>";
-  why.textContent = "Open the news list again to reload the latest stories.";
-  context.textContent = "Story previews are stored locally after the news feed loads.";
+  title.textContent = unavailable ? "Story temporarily unavailable" : "Story no longer in the live feed";
+  summary.textContent = unavailable ? "Try again in a moment or return to the latest headlines." : "This briefing may have aged out. Search for the headline to find current coverage.";
+  keyPoints.replaceChildren();
+  why.textContent = "";
+  context.textContent = "";
+  [keyPoints, why, context].forEach((element) => { element.closest("section").hidden = true; });
   relatedList.innerHTML = "";
   source.textContent = "World Interesting News";
   date.textContent = "";
   if (updated) updated.textContent = "";
-  sourceLink.href = "/";
   sourceLink.href = briefingUrl();
   sourceLink.textContent = "Back to briefing";
+  if (copyLink) copyLink.disabled = true;
+  if (readerAiButton) readerAiButton.disabled = true;
+  if (shareX) shareX.hidden = true;
   if (readerTime) readerTime.textContent = "";
   if (snapshotPublisher) snapshotPublisher.textContent = "Source unavailable";
   if (snapshotPublisherNote) snapshotPublisherNote.textContent = "Reload the latest feed to rebuild source context.";
   if (snapshotDomain) snapshotDomain.textContent = "Unavailable";
-  if (snapshotDomainNote) snapshotDomainNote.textContent = "The original source metadata is not in this browser session.";
-  if (snapshotCoverage) snapshotCoverage.textContent = "No local feed context";
+  if (snapshotDomainNote) snapshotDomainNote.textContent = "The original source metadata could not be recovered.";
+  if (snapshotCoverage) snapshotCoverage.textContent = "No coverage found";
   if (snapshotCoverageNote) snapshotCoverageNote.textContent = "Open the homepage again to compare this source with nearby coverage.";
   if (snapshotChecklist) {
     snapshotChecklist.innerHTML = "";
@@ -380,13 +387,14 @@ function renderMissing() {
     });
   }
   if (snapshotHomepage) {
-    snapshotHomepage.href = "/";
-    snapshotHomepage.textContent = "Return to latest news";
+    const query = (params.get("slug") || "").replace(/-/g, " ").slice(0, 110);
+    snapshotHomepage.href = query ? `/?q=${encodeURIComponent(query)}` : "/";
+    snapshotHomepage.textContent = query ? "Search for this story" : "Return to latest news";
   }
   if (window.NewsSeo) {
     NewsSeo.setPageMeta({
       title: "Story not found | World Interesting News",
-      description: "This story is no longer available in the current browser session.",
+      description: summary.textContent,
       canonical: "/article.html",
       robots: "noindex, follow"
     });
@@ -400,55 +408,36 @@ function cleanTitle(value) {
     .trim();
 }
 
-function sentenceList(value) {
-  return String(value || "")
-    .split(/(?<=[.!?।])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
-}
-
 function buildBrief(article) {
-  const sentences = sentenceList(article.summary);
-  if (sentences.length >= 2) return sentences.slice(0, 2).join(" ");
-  if (sentences.length === 1 && sentences[0] !== article.title) return sentences[0];
-  return `${cleanTitle(article.title)} is a developing story reported by ${article.source?.name || "the source"}. This brief highlights the available facts and points readers to the original report for full details.`;
+  const details = WorldNewsStory.summarizeFeedText(article);
+  return details[0] || `The feed from ${article.source?.name || "the publisher"} provides the headline. Open the original report for the details.`;
 }
 
 function buildKeyPoints(article) {
-  const baseTitle = cleanTitle(article.title);
-  const sourceName = article.source?.name || "the original publisher";
-  const points = [
-    baseTitle,
-    `The story was reported by ${sourceName}.`,
-    article.publishedAt ? `It was published or updated around ${formatDate(article.publishedAt)}.` : "The story is part of the latest news feed."
-  ];
-
-  const extra = sentenceList(article.summary)
-    .filter((sentence) => sentence.length > 40 && sentence !== article.title)
-    .slice(0, 2);
-
-  return [...points, ...extra].slice(0, 5);
+  return WorldNewsStory.summarizeFeedText(article).slice(1);
 }
 
 function buildWhyItMatters(article) {
-  const category = article.category || "news";
-  const country = article.country || "the selected region";
-  return `This story matters because it is connected to ${category} developments affecting ${country}. Tracking it can help readers understand what changed, who may be affected, and what could happen next.`;
+  const publisher = WorldNewsStory.publisherKey(article);
+  const other = articles.find((item) => item.id !== article.id
+    && publisher && WorldNewsStory.publisherKey(item) && WorldNewsStory.publisherKey(item) !== publisher
+    && WorldNewsStory.eventOverlap(article, item).length);
+  return other ? `${other.source.name} also reports: ${WorldNewsStory.cleanHeadline(other.title, other.source.name)}` : "";
 }
 
 function buildContext(article) {
   const sourceName = article.source?.name || "the original publisher";
-  return `World Interesting News is showing an original short brief, not a copied full article. For the complete reporting, details, quotes, and updates, continue to ${sourceName} using the source link below.`;
+  return `This preview uses information supplied in the publisher’s news feed. Visit ${sourceName} for the full context and any later updates.`;
 }
 
 function listenText(article) {
+  const points = buildKeyPoints(article);
+  const comparison = buildWhyItMatters(article);
   return [
-    cleanTitle(article.title),
+    WorldNewsStory.cleanHeadline(article.title, article.source?.name),
     buildBrief(article),
-    "Key points.",
-    ...buildKeyPoints(article),
-    "Why it matters.",
-    buildWhyItMatters(article),
+    ...points,
+    comparison,
     `This brief is based on reporting from ${article.source?.name || "the original publisher"}.`
   ].filter(Boolean).join(" ");
 }
@@ -534,81 +523,33 @@ function sourceChecklist(article, sameSourceStories, relatedCount) {
   }
   if (sameSourceStories.length > 1) {
     const extraStories = sameSourceStories.length - 1;
-    checks.push(`Compare with ${extraStories} other story${extraStories === 1 ? "" : "ies"} from this publisher in the current feed.`);
+    checks.push(`This publisher has ${extraStories} other ${extraStories === 1 ? "story" : "stories"} in the current feed.`);
   } else {
     checks.push("Open the original report to confirm the full context, quotes, and any later corrections.");
   }
   if (relatedCount > 0) {
-    checks.push(`Use the related section to compare this angle with ${relatedCount} nearby story${relatedCount === 1 ? "" : "ies"} from the same topic or region.`);
+    checks.push(`Compare ${relatedCount} ${relatedCount === 1 ? "report" : "reports"} on the same event in the related section.`);
   } else {
     checks.push("If this story looks important, compare it with a second trusted outlet before sharing.");
   }
   return checks;
 }
 
-function tokenizeCoverageText(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((token) => token.length >= 4 && !COVERAGE_STOP_WORDS.has(token));
-}
-
-function articleCoverageTokens(article) {
-  return new Set(tokenizeCoverageText(`${article.title || ""} ${article.summary || ""}`));
-}
-
-function sharedCoverageTokens(first, second) {
-  const shared = [];
-  first.forEach((token) => {
-    if (second.has(token)) shared.push(token);
-  });
-  return shared;
-}
-
-function coverageMatchReason(baseArticle, candidate, sharedTokens) {
-  if (sharedTokens.length >= 3 && candidate.category === baseArticle.category) {
-    return "Strong headline overlap in the same topic";
-  }
-  if (sharedTokens.length >= 2) {
-    return "Shared reporting angle in nearby coverage";
-  }
-  if (candidate.category === baseArticle.category && candidate.country === baseArticle.country) {
-    return "Same topic and region in this live briefing";
-  }
-  if (candidate.source?.name === baseArticle.source?.name) {
-    return "Follow-up coverage from the same publisher";
-  }
-  return "Related to the same developing story area";
-}
-
 function coverageCompassData(article) {
-  const baseTokens = articleCoverageTokens(article);
-  const matches = articles
+  const basePublisher = WorldNewsStory.publisherKey(article);
+  const seenPublishers = new Set([basePublisher]);
+  const matches = (basePublisher ? articles : [])
     .filter((item) => item.id !== article.id)
-    .map((item) => {
-      const tokens = articleCoverageTokens(item);
-      const sharedTokens = sharedCoverageTokens(baseTokens, tokens);
-      const sameCategory = item.category === article.category;
-      const sameCountry = item.country === article.country;
-      const sameSource = item.source?.name === article.source?.name;
-      const score = (sharedTokens.length * 4) + (sameCategory ? 2 : 0) + (sameCountry ? 1 : 0) + (sameSource ? 1 : 0);
-      return {
-        article: item,
-        sharedTokens,
-        sameSource,
-        score,
-        reason: coverageMatchReason(article, item, sharedTokens)
-      };
+    .map((item) => ({ article: item, publisher: WorldNewsStory.publisherKey(item), sharedTokens: WorldNewsStory.eventOverlap(article, item) }))
+    .filter((item) => item.publisher && item.sharedTokens.length)
+    .sort((a, b) => b.sharedTokens.length - a.sharedTokens.length || Date.parse(b.article.publishedAt) - Date.parse(a.article.publishedAt))
+    .filter((item) => {
+      if (seenPublishers.has(item.publisher)) return false;
+      seenPublishers.add(item.publisher);
+      return true;
     })
-    .filter((item) => item.score >= 3)
-    .sort((a, b) => b.score - a.score || new Date(b.article.publishedAt || 0).getTime() - new Date(a.article.publishedAt || 0).getTime())
     .slice(0, 6);
 
-  const distinctSources = new Set([
-    article.source?.name || "Unknown source",
-    ...matches.map((item) => item.article.source?.name || "Unknown source")
-  ]);
   const sharedTokenCounts = new Map();
   matches.forEach((item) => {
     item.sharedTokens.forEach((token) => {
@@ -631,7 +572,7 @@ function coverageCompassData(article) {
 
   return {
     matches,
-    distinctSourceCount: distinctSources.size,
+    distinctSourceCount: matches.length + (basePublisher ? 1 : 0),
     topKeywords,
     freshest,
     searchUrl: briefingUrl(searchBriefing),
@@ -646,11 +587,13 @@ function storeRecentArticle(article) {
     const item = {
       id: article.id,
       title: article.title,
+      originalTitle: article.originalTitle,
       summary: article.summary,
       url: article.url,
       image: article.image,
       category: article.category,
       country: article.country,
+      feedCountry: article.feedCountry,
       publishedAt: article.publishedAt,
       updatedAt: article.updatedAt || article.publishedAt,
       interestScore: article.interestScore || 0,
@@ -664,18 +607,9 @@ function storeRecentArticle(article) {
 
 function relatedStories(article) {
   return articles
-    .filter((item) => item.id !== article.id)
-    .map((item) => {
-      let score = 0;
-      if (item.source?.name === article.source?.name) score += 3;
-      if (item.category === article.category) score += 2;
-      if (item.country === article.country) score += 1;
-      return { item, score };
-    })
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
-    .map(({ item }) => item);
+    .filter((item) => item.id !== article.id && WorldNewsStory.eventOverlap(article, item).length)
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, 4);
 }
 
 function renderRelated(article) {
@@ -692,8 +626,8 @@ function renderRelated(article) {
     link.className = "related-card";
     link.href = articleLink(item);
     link.innerHTML = `
-      <span>${item.source?.name || "Unknown source"}</span>
-      <strong>${item.title}</strong>
+      <span>${escapeHtml(item.source?.name || "Unknown source")}</span>
+      <strong>${escapeHtml(item.title)}</strong>
     `;
     relatedList.appendChild(link);
   });
@@ -715,7 +649,9 @@ function renderSourceSnapshot(article, related) {
 
   const publisher = article.source?.name || "Unknown source";
   const sameSourceStories = sourceCoverage(article);
-  const domain = hostnameFromUrl(article.url || article.source?.url) || "Direct link unavailable";
+  const publisherDomain = hostnameFromUrl(article.source?.url);
+  const linkDomain = hostnameFromUrl(article.url);
+  const domain = publisherDomain || linkDomain || "Direct link unavailable";
   const homepage = homepageFromArticle(article);
   const sourceStoryCount = sameSourceStories.length;
   const categoryMatches = sameSourceStories.filter((item) => item.category === article.category).length;
@@ -726,9 +662,9 @@ function renderSourceSnapshot(article, related) {
     : "The story link is available even if the publisher homepage was not supplied.";
 
   snapshotDomain.textContent = domain;
-  snapshotDomainNote.textContent = article.url?.startsWith("https://")
-    ? "The original link uses HTTPS."
-    : "Open the original link and confirm the publisher domain before sharing.";
+  snapshotDomainNote.textContent = linkDomain === "news.google.com"
+    ? "The feed supplied a Google News link that points to the publisher."
+    : "Confirm the publisher domain when you open the full report.";
 
   snapshotCoverage.textContent = sourceStoryCount > 1
     ? `${sourceStoryCount} stories from this publisher`
@@ -759,8 +695,7 @@ function renderCoverageCompass(article) {
   if (!coverageCompass || !coverageCompassSummary || !coverageCompassStats || !coverageCompassKeywords || !coverageCompassList) return;
 
   const compass = coverageCompassData(article);
-  const crossSourceMatches = compass.matches.filter((item) => !item.sameSource);
-  const displayMatches = crossSourceMatches.length ? crossSourceMatches : compass.matches;
+  const displayMatches = compass.matches;
 
   coverageCompassStats.innerHTML = "";
   coverageCompassKeywords.innerHTML = "";
@@ -770,14 +705,7 @@ function renderCoverageCompass(article) {
   if (coverageCompassSearch) coverageCompassSearch.href = compass.searchUrl;
 
   if (!displayMatches.length) {
-    coverageCompassSummary.textContent = "This story is still relatively isolated in your current feed. Return to the live briefing and check again as more publishers update.";
-    coverageCompassKeywords.innerHTML = '<span class="coverage-compass-empty">No overlapping coverage signals yet.</span>';
-    coverageCompassList.innerHTML = `
-      <article class="coverage-compass-empty-card">
-        <strong>Why this matters</strong>
-        <p>Single-source stories can still be important, but they deserve a second look before you repost or treat them as settled.</p>
-      </article>
-    `;
+    coverageCompassSummary.textContent = "No matching report from another publisher was found in this briefing.";
     return;
   }
 
@@ -786,7 +714,7 @@ function renderCoverageCompass(article) {
     { label: "Related reports", value: String(displayMatches.length) },
     { label: "Freshest update", value: compass.freshest ? formatDate(compass.freshest) : "Recent" }
   ];
-  coverageCompassSummary.textContent = `${displayMatches.length} nearby report${displayMatches.length === 1 ? "" : "s"} from ${compass.distinctSourceCount} publisher${compass.distinctSourceCount === 1 ? "" : "s"} help you compare framing before sharing.`;
+  coverageCompassSummary.textContent = `${compass.distinctSourceCount} publishers have matching headlines on this event, including the original above.`;
   coverageCompassStats.innerHTML = stats.map((stat) => `
     <article class="coverage-compass-stat">
       <strong>${escapeHtml(stat.value)}</strong>
@@ -808,7 +736,6 @@ function renderCoverageCompass(article) {
     card.innerHTML = `
       <div class="coverage-compass-card-top">
         <span>${escapeHtml(item.article.source?.name || "Unknown source")}</span>
-        <small>${escapeHtml(item.reason)}</small>
       </div>
       <strong>${escapeHtml(item.article.title)}</strong>
       <p>${escapeHtml(item.article.summary || "Open the report for the full source-backed update.")}</p>
@@ -881,7 +808,7 @@ function renderArticle() {
   if (updated) updated.textContent = `Updated ${formatDate(article.updatedAt || article.publishedAt)}`;
   if (readerTime) readerTime.textContent = readingTime(article);
   if (breadcrumbCurrent) breadcrumbCurrent.textContent = article.category || "Story";
-  title.textContent = article.title;
+  title.textContent = WorldNewsStory.cleanHeadline(article.title, article.source?.name);
   summary.textContent = buildBrief(article);
   keyPoints.innerHTML = "";
   buildKeyPoints(article).forEach((point) => {
@@ -889,11 +816,17 @@ function renderArticle() {
     item.textContent = point;
     keyPoints.appendChild(item);
   });
+  keyPoints.closest("section").hidden = keyPoints.children.length === 0;
   why.textContent = buildWhyItMatters(article);
+  why.closest("section").hidden = !why.textContent;
   context.textContent = buildContext(article);
   sourceLink.href = article.url;
+  const topSource = document.querySelector("#reader-top-source");
+  topSource.href = article.url;
+  topSource.textContent = `Read original at ${article.source?.name || "the publisher"}`;
+  topSource.hidden = false;
   if (shareX) {
-    shareX.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(article.title)}&url=${encodeURIComponent(window.location.href)}`;
+    shareX.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(article.title)}&url=${encodeURIComponent(new URL(articleLink(article), window.location.origin))}`;
   }
   const related = relatedStories(article);
   renderRelated(article);
@@ -915,8 +848,9 @@ function renderArticle() {
 }
 
 copyLink?.addEventListener("click", async () => {
+  if (!article) return;
   try {
-    await navigator.clipboard.writeText(window.location.href);
+    await navigator.clipboard.writeText(new URL(articleLink(article), window.location.origin).href);
     copyLink.textContent = "Copied";
   } catch {
     copyLink.textContent = "Copy failed";
@@ -982,12 +916,32 @@ initTheme();
 initAds();
 renderBriefingReturn();
 
-if (article) {
-  renderArticle();
-  if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
-    listenBrief?.removeAttribute("hidden");
-    updateListenControls();
+async function initArticle() {
+  if (!article && articleId) {
+    try {
+      const query = new URLSearchParams({ id: articleId, slug: params.get("slug") || "" });
+      for (const key of ["country", "category", "language", "edition", "section"]) {
+        if (params.has(key)) query.set(key, params.get(key));
+      }
+      const response = await fetch(`/api/article?${query}`);
+      if (response.ok) {
+        const result = await response.json();
+        article = result.article;
+        if (Array.isArray(result.related)) {
+          const loaded = new Set(articles.map((item) => item.id));
+          articles.push(...result.related.filter((item) => !loaded.has(item.id)));
+        }
+      }
+      if (!article) return renderMissing(response.status !== 404);
+    } catch {
+      return renderMissing(true);
+    }
   }
-} else {
-  renderMissing();
+  if (!article) return renderMissing();
+  renderArticle();
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+  listenBrief?.removeAttribute("hidden");
+  updateListenControls();
 }
+
+void initArticle();
