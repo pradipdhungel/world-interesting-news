@@ -62,8 +62,12 @@ const listenBrief = document.querySelector("#listen-brief");
 const listenToggle = document.querySelector("#listen-toggle");
 const listenSpeed = document.querySelector("#listen-speed");
 const listenStatus = document.querySelector("#listen-status");
+const readingComfortStatus = document.querySelector("#reading-comfort-status");
+const readingSizeButtons = [...document.querySelectorAll("[data-reading-size]")];
 const RECENT_STORIES_KEY = "worldNewsRecentStories";
 const MAX_RECENT_STORIES = 6;
+const READING_SIZE_KEY = "worldNewsReadingSize";
+const READING_SIZES = ["compact", "standard", "large"];
 let storyUtterance = null;
 let storyIsPaused = false;
 
@@ -117,6 +121,32 @@ function formatDate(value) {
 function readingTime(article) {
   const words = `${article.title || ""} ${article.summary || ""}`.trim().split(/\s+/).filter(Boolean).length;
   return `${Math.max(2, Math.ceil(words / 85))} min read`;
+}
+
+function savedReadingSize() {
+  try {
+    const value = localStorage.getItem(READING_SIZE_KEY);
+    return READING_SIZES.includes(value) ? value : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+function setReadingSize(size, shouldStore = true) {
+  const nextSize = READING_SIZES.includes(size) ? size : "standard";
+  document.documentElement.dataset.readingSize = nextSize;
+  readingSizeButtons.forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.readingSize === nextSize));
+  });
+  if (readingComfortStatus) {
+    const label = nextSize === "large" ? "Large text" : `${nextSize[0].toUpperCase()}${nextSize.slice(1)} text`;
+    readingComfortStatus.textContent = `${label} is selected.`;
+  }
+  if (shouldStore) {
+    try {
+      localStorage.setItem(READING_SIZE_KEY, nextSize);
+    } catch {}
+  }
 }
 
 function articleLink(item) {
@@ -906,6 +936,10 @@ listenSpeed?.addEventListener("change", () => {
   if (storyUtterance) startListening(`Restarted at ${listenSpeed.value}× speed.`);
 });
 
+readingSizeButtons.forEach((button) => {
+  button.addEventListener("click", () => setReadingSize(button.dataset.readingSize));
+});
+
 window.addEventListener("pagehide", stopListening);
 
 themeToggle?.addEventListener("click", () => {
@@ -913,6 +947,7 @@ themeToggle?.addEventListener("click", () => {
 });
 
 initTheme();
+setReadingSize(savedReadingSize(), false);
 initAds();
 renderBriefingReturn();
 

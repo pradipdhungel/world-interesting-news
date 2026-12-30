@@ -19,7 +19,7 @@
     <meta name="twitter:description" content="Read an original brief with source attribution, context, key points, related stories, and AI-assisted insight.">
     <meta name="twitter:image" content="/logo.svg">
     <link rel="preload" href="/logo.svg" as="image" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=daily-briefing-1">
+    <link rel="stylesheet" href="/styles.css?v=reading-comfort-1">
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -89,6 +89,18 @@
                   <option value="1.2">1.2×</option>
                   <option value="1.4">1.4×</option>
                 </select>
+              </div>
+            </section>
+            <section class="reading-comfort" aria-labelledby="reading-comfort-title">
+              <div>
+                <span class="section-kicker">Reading comfort</span>
+                <strong id="reading-comfort-title">Choose your text size</strong>
+                <p id="reading-comfort-status" aria-live="polite">Standard text is selected.</p>
+              </div>
+              <div class="reading-comfort-controls" role="group" aria-label="Article text size">
+                <button type="button" data-reading-size="compact" aria-pressed="false">Compact</button>
+                <button type="button" data-reading-size="standard" aria-pressed="true">Standard</button>
+                <button type="button" data-reading-size="large" aria-pressed="false">Large text</button>
               </div>
             </section>
             <div class="share-row" aria-label="Share this story">
@@ -245,6 +257,6 @@
     <script src="/ads.js?v=ads-1" defer></script>
     <script src="/visit-stats.js?v=source-lens-1" defer></script>
     <script src="/story-utils.js?v=1" defer></script>
-    <script src="/article.js?v=daily-briefing-1" defer></script>
+    <script src="/article.js?v=reading-comfort-1" defer></script>
   </body>
 </html>
