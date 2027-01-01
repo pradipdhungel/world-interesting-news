@@ -138,6 +138,10 @@ const savedStoriesSection = document.querySelector("#saved-stories");
 const savedStoriesGrid = document.querySelector("#saved-grid");
 const savedStoriesSummary = document.querySelector("#saved-summary");
 const savedStoriesClear = document.querySelector("#saved-clear");
+const savedUndo = document.querySelector("#saved-undo");
+const savedUndoButton = document.querySelector("#saved-undo-button");
+const savedUndoDismiss = document.querySelector("#saved-undo-dismiss");
+let clearedSavedStories = null;
 const fifaTitle = document.querySelector("#fifa-title");
 const fifaSummary = document.querySelector("#fifa-summary");
 const fifaStatus = document.querySelector("#fifa-status");
@@ -1660,7 +1664,10 @@ function readSavedStories() {
 function writeSavedStories(stories) {
   try {
     localStorage.setItem(SAVED_STORIES_KEY, JSON.stringify(stories.slice(0, MAX_SAVED_STORIES)));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isArticleSaved(article) {
@@ -1683,7 +1690,9 @@ function renderSavedStories() {
   if (!savedStoriesSection || !savedStoriesGrid) return;
   const stories = readSavedStories();
   savedStoriesGrid.innerHTML = "";
-  savedStoriesSection.hidden = stories.length === 0;
+  savedStoriesSection.hidden = stories.length === 0 && !clearedSavedStories;
+  if (savedUndo) savedUndo.hidden = !clearedSavedStories;
+  if (savedStoriesClear) savedStoriesClear.hidden = !stories.length || Boolean(clearedSavedStories);
   if (savedStoriesSummary) {
     savedStoriesSummary.textContent = stories.length
       ? `${stories.length} saved stor${stories.length === 1 ? "y" : "ies"} ready when you come back.`
@@ -3953,9 +3962,41 @@ followCategoryButton?.addEventListener("click", () => {
 followBriefingButton?.addEventListener("click", followCurrentBriefing);
 clearMyNewsButton?.addEventListener("click", clearMyNewsPreferences);
 savedStoriesClear?.addEventListener("click", () => {
-  writeSavedStories([]);
+  const stories = readSavedStories();
+  if (!stories.length) return;
+  if (!writeSavedStories([])) {
+    showToast("Could not clear saved stories. Please try again.");
+    return;
+  }
+  clearedSavedStories = stories;
   renderSavedStories();
   renderArticles();
+  savedUndoButton?.focus();
+});
+savedUndoButton?.addEventListener("click", () => {
+  if (!clearedSavedStories) return;
+  const current = readSavedStories();
+  const currentIds = new Set(current.map((story) => story.id));
+  const restored = [...current, ...clearedSavedStories.filter((story) => !currentIds.has(story.id))];
+  if (restored.length > MAX_SAVED_STORIES) {
+    showToast("Remove a newly saved story to make room before restoring.");
+    return;
+  }
+  if (!writeSavedStories(restored)) {
+    showToast("Could not restore saved stories. Please try again.");
+    return;
+  }
+  clearedSavedStories = null;
+  renderSavedStories();
+  renderArticles();
+  savedStoriesClear?.focus();
+  showToast("Saved stories restored");
+});
+savedUndoDismiss?.addEventListener("click", () => {
+  clearedSavedStories = null;
+  renderSavedStories();
+  if (savedStoriesClear && !savedStoriesClear.hidden) savedStoriesClear.focus();
+  else searchInput?.focus();
   showToast("Saved stories cleared");
 });
 fifaRefresh?.addEventListener("click", loadFifaScores);
